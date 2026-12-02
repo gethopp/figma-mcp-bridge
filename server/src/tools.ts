@@ -57,7 +57,10 @@ const IMAGE_FETCH_TIMEOUT_MS = 15_000;
 const MAX_IMAGE_REDIRECTS = 5;
 
 type ToolResult = {
-  content: Array<{ type: "text"; text: string }>;
+  content: Array<
+    | { type: "text"; text: string }
+    | { type: "image"; data: string; mimeType: "image/png" | "image/jpeg" }
+  >;
   isError?: boolean;
 };
 
@@ -247,14 +250,16 @@ export function registerTools(server: McpServer, node: Node, port: number): void
 
   server.tool(
     "get_screenshot",
-    "Export a screenshot of the selected nodes or specific nodes by ID. Returns base64-encoded image data. Works in both Figma and FigJam. When multiple files are connected, specify fileKey.",
+    "Export a screenshot of the selected nodes or specific nodes by ID. PNG and JPG exports are returned as image content, SVG and PDF exports as base64-encoded text. Works in both Figma and FigJam. When multiple files are connected, specify fileKey.",
     toolInputSchemas.get_screenshot.shape,
     async ({ nodeIds, format, scale, clip, fileKey }): Promise<ToolResult> => {
       const params: Record<string, unknown> = {};
       if (format) params.format = format;
       if (scale !== undefined && scale > 0) params.scale = scale;
       if (clip !== undefined) params.clip = clip;
-      return renderResponse(() => node.sendWithParams("get_screenshot", nodeIds, params, fileKey));
+      return renderScreenshotResponse(() =>
+        node.sendWithParams("get_screenshot", nodeIds, params, fileKey)
+      );
     }
   );
 
@@ -980,6 +985,44 @@ async function renderResponse(fn: () => Promise<BridgeResponse>): Promise<ToolRe
 }
 
 /**
+ * Like renderResponse, but returns PNG/JPG exports as MCP image content so clients don't
+ * receive the base64 payload as text tokens. SVG/PDF stay base64 text.
+ * @param fn - Function that returns the get_screenshot bridge response.
+ * @returns Text metadata plus one image (or base64 text) entry per export.
+ */
+async function renderScreenshotResponse(fn: () => Promise<BridgeResponse>): Promise<ToolResult> {
+  try {
+    const resp = await fn();
+    if (resp.error) {
+      return { content: [{ type: "text", text: resp.error }], isError: true };
+    }
+    const exports: unknown = (resp.data as { exports?: unknown } | undefined)?.exports;
+    if (!Array.isArray(exports) || !exports.every(isScreenshotExport)) {
+      throw new Error("get_screenshot: malformed screenshot export payload from plugin");
+    }
+    const content: ToolResult["content"] = [];
+    for (const { base64, ...meta } of exports) {
+      content.push({ type: "text", text: JSON.stringify(meta) });
+      content.push(
+        meta.format === "PNG" || meta.format === "JPG"
+          ? {
+              type: "image",
+              data: base64,
+              mimeType: meta.format === "PNG" ? "image/png" : "image/jpeg",
+            }
+          : { type: "text", text: base64 }
+      );
+    }
+    return { content };
+  } catch (err) {
+    return {
+      content: [{ type: "text", text: err instanceof Error ? err.message : String(err) }],
+      isError: true,
+    };
+  }
+}
+
+/**
  * Parses raw tool arguments with a Zod schema and returns a typed result or a tool error.
  * @param schema - Zod schema to validate against.
  * @param args - Raw arguments from the MCP client.
@@ -1407,21 +1450,23 @@ function getSingleScreenshotExport(data: unknown): ScreenshotExport {
     throw new Error("No screenshot export returned by plugin");
   }
 
-  const first = exports[0];
-  if (
-    !first ||
-    typeof first !== "object" ||
-    typeof (first as { nodeId?: unknown }).nodeId !== "string" ||
-    typeof (first as { nodeName?: unknown }).nodeName !== "string" ||
-    typeof (first as { base64?: unknown }).base64 !== "string" ||
-    typeof (first as { width?: unknown }).width !== "number" ||
-    typeof (first as { height?: unknown }).height !== "number"
-  ) {
+  const first: unknown = exports[0];
+  if (!isScreenshotExport(first)) {
     throw new Error("Malformed screenshot export payload");
   }
+  return first;
+}
 
-  const screenshot = first as ScreenshotExport;
-  return screenshot;
+function isScreenshotExport(value: unknown): value is ScreenshotExport {
+  return (
+    !!value &&
+    typeof value === "object" &&
+    typeof (value as { nodeId?: unknown }).nodeId === "string" &&
+    typeof (value as { nodeName?: unknown }).nodeName === "string" &&
+    typeof (value as { base64?: unknown }).base64 === "string" &&
+    typeof (value as { width?: unknown }).width === "number" &&
+    typeof (value as { height?: unknown }).height === "number"
+  );
 }
 
 /**
