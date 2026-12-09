@@ -2976,6 +2976,7 @@ const handleRequest = async (request: ServerRequest): Promise<PluginResponse> =>
           throw error;
         }
 
+        const componentProperties = serializeInstanceProperties(instance.componentProperties);
         const mainComponent = await instance.getMainComponentAsync();
         return {
           type: request.type,
@@ -2990,7 +2991,7 @@ const handleRequest = async (request: ServerRequest): Promise<PluginResponse> =>
             y: instance.y,
             width: instance.width,
             height: instance.height,
-            componentProperties: serializeInstanceProperties(instance.componentProperties),
+            componentProperties,
           },
         };
       }
@@ -3020,6 +3021,7 @@ const handleRequest = async (request: ServerRequest): Promise<PluginResponse> =>
 
         const previousProperties = serializeInstanceProperties(node.componentProperties);
         applyInstanceProperties(node, properties, "set_instance_properties");
+        const updatedProperties = serializeInstanceProperties(node.componentProperties);
         const mainComponent = await node.getMainComponentAsync();
 
         return {
@@ -3031,7 +3033,7 @@ const handleRequest = async (request: ServerRequest): Promise<PluginResponse> =>
             componentId: mainComponent?.id,
             componentName: mainComponent?.name,
             previousProperties,
-            componentProperties: serializeInstanceProperties(node.componentProperties),
+            componentProperties: updatedProperties,
           },
         };
       }
