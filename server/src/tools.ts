@@ -369,6 +369,34 @@ export function registerTools(server: McpServer, node: Node, port: number): void
   );
 
   server.tool(
+    "create_instance",
+    "Create a live Figma Instance from a COMPONENT or COMPONENT_SET (even from another page in the same file). Optionally place it inside a parentId, position/resize it, rename it, and apply variant or component properties. Returns the new instance's ID, bounds, main component info, and current componentProperties. Available in Figma Design, not FigJam or Dev Mode.",
+    toolInputSchemas.create_instance.shape,
+    async (args): Promise<ToolResult> => {
+      const parsed = parseToolInput(toolInputSchemas.create_instance, args);
+      if (!parsed.success) return parsed.error;
+      const { componentId, fileKey, ...params } = parsed.data;
+      return renderResponse(() =>
+        node.sendWithParams("create_instance", [componentId], params, fileKey)
+      );
+    }
+  );
+
+  server.tool(
+    "set_instance_properties",
+    "Update variant, text, boolean, or instance-swap component properties on an existing Figma Instance via instance.setProperties. Returns the previous and updated componentProperties. Available in Figma Design, not FigJam or Dev Mode.",
+    toolInputSchemas.set_instance_properties.shape,
+    async (args): Promise<ToolResult> => {
+      const parsed = parseToolInput(toolInputSchemas.set_instance_properties, args);
+      if (!parsed.success) return parsed.error;
+      const { nodeId, fileKey, ...params } = parsed.data;
+      return renderResponse(() =>
+        node.sendWithParams("set_instance_properties", [nodeId], params, fileKey)
+      );
+    }
+  );
+
+  server.tool(
     "set_solid_fill",
     "Replace a node's fill (or stroke) with a single solid paint. Provide a hex color and optional paint opacity — fillHex/fillOpacity are accepted as aliases. Use set_gradient_fill for gradient paints.",
     setSolidFillShape.shape,

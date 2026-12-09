@@ -174,7 +174,6 @@ export const setNodePropertiesInput = setNodePropertiesShape
     "At least one property must be provided"
   );
 
-
 /** Figma's native constraint values (UI: Left/Top=MIN, Right/Bottom=MAX, Left & Right/Top & Bottom=STRETCH). */
 const nodeConstraint = z.enum(["MIN", "MAX", "CENTER", "STRETCH", "SCALE"]);
 
@@ -1376,6 +1375,42 @@ export const toolInputSchemas = {
     gap: z.number().min(0).optional().describe("Gap in pixels between variants (default 100)."),
     fileKey: fileKeyField,
   }),
+
+  create_instance: z.object({
+    componentId: createFigmaNodeIdSchema().describe(
+      "ID of a COMPONENT or COMPONENT_SET node to instantiate (can live on any page in the same file). When given a COMPONENT_SET, instantiates its default variant (and applies any `properties` overrides)."
+    ),
+    parentId: createFigmaNodeIdSchema()
+      .optional()
+      .describe(
+        "Optional parent node ID (frame, group, section, or page). Defaults to current page."
+      ),
+    name: z.string().min(1).optional().describe("Optional name for the newly created instance."),
+    x: z.number().optional().describe("Optional X coordinate inside the parent."),
+    y: z.number().optional().describe("Optional Y coordinate inside the parent."),
+    width: z.number().positive().optional().describe("Optional width override in pixels."),
+    height: z.number().positive().optional().describe("Optional height override in pixels."),
+    properties: z
+      .record(z.string(), z.union([z.string(), z.boolean()]))
+      .optional()
+      .describe(
+        "Optional component/variant properties to apply via instance.setProperties (e.g. { 'State': 'Hover', 'Label#12:0': 'Save', 'Show Icon#12:1': true })."
+      ),
+    fileKey: fileKeyField,
+  }),
+
+  set_instance_properties: z.object({
+    nodeId: createFigmaNodeIdSchema().describe("ID of an existing INSTANCE node to update."),
+    properties: z
+      .record(z.string(), z.union([z.string(), z.boolean()]))
+      .refine((value) => Object.keys(value).length > 0, {
+        message: "At least one property must be provided in properties",
+      })
+      .describe(
+        "Map of component/variant property names to values (string for VARIANT/TEXT/INSTANCE_SWAP, boolean for BOOLEAN)."
+      ),
+    fileKey: fileKeyField,
+  }),
 } as const;
 
 type ToolName = keyof typeof toolInputSchemas;
@@ -1505,6 +1540,8 @@ const rpcToArgs: Record<
   set_timeline_duration: (nodeIds, params) => ({ ...params, nodeId: nodeIds?.[0] }),
   create_component_from_node: (nodeIds, params) => ({ ...params, nodeId: nodeIds?.[0] }),
   combine_as_variants: (nodeIds, params) => ({ nodeIds, ...params }),
+  create_instance: (nodeIds, params) => ({ ...params, componentId: nodeIds?.[0] }),
+  set_instance_properties: (nodeIds, params) => ({ ...params, nodeId: nodeIds?.[0] }),
 };
 
 /**

@@ -61,7 +61,9 @@ type RequestType =
   | "remove_manual_keyframe_track"
   | "set_timeline_duration"
   | "create_component_from_node"
-  | "combine_as_variants";
+  | "combine_as_variants"
+  | "create_instance"
+  | "set_instance_properties";
 
 type ServerRequestParams = Record<string, unknown> & {
   format?: "PNG" | "SVG" | "JPG" | "PDF";
@@ -444,6 +446,8 @@ const EDIT_REQUEST_TYPES = new Set<RequestType>([
   "set_timeline_duration",
   "create_component_from_node",
   "combine_as_variants",
+  "create_instance",
+  "set_instance_properties",
 ]);
 
 const requireEditorMode = (toolName: RequestType): void => {
@@ -469,6 +473,56 @@ const requirePrototypes = (toolName: string): void => {
  */
 const DEFAULT_VARIANT_GAP = 100;
 const VARIANT_SET_PADDING = 20;
+
+const parseInstanceProperties = (
+  raw: unknown,
+  toolName: string
+): Record<string, string | boolean> | undefined => {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    throw new Error(
+      `${toolName}: properties must be an object mapping property names to strings or booleans`
+    );
+  }
+  const result: Record<string, string | boolean> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof value !== "string" && typeof value !== "boolean") {
+      throw new Error(`${toolName}: property "${key}" must be a string or boolean`);
+    }
+    result[key] = value;
+  }
+  return result;
+};
+
+const serializeInstanceProperties = (
+  properties: ComponentProperties
+): Record<string, { type: ComponentPropertyType; value: string | boolean }> => {
+  const result: Record<string, { type: ComponentPropertyType; value: string | boolean }> = {};
+  for (const [key, prop] of Object.entries(properties)) {
+    result[key] = { type: prop.type, value: prop.value };
+  }
+  return result;
+};
+
+const applyInstanceProperties = (
+  instance: InstanceNode,
+  properties: Record<string, string | boolean>,
+  toolName: string
+): void => {
+  try {
+    instance.setProperties(properties);
+  } catch (error) {
+    const available = Object.keys(instance.componentProperties);
+    const detail = error instanceof Error ? error.message : String(error);
+    const hint =
+      available.length > 0
+        ? ` Available properties: ${available.join(", ")}`
+        : " This component defines no componentProperties.";
+    throw new Error(`${toolName}: failed to set properties (${detail}).${hint}`);
+  }
+};
 
 /** Read-only geometry, deliberately independent of screenshot export. */
 async function getLayoutTree(rootId: string, maxNodes = 2000) {
@@ -1364,11 +1418,9 @@ const handleRequest = async (request: ServerRequest): Promise<PluginResponse> =>
             ) {
               throw new Error(`Node does not support fill styles: ${node.id} (${node.type})`);
             }
-            previousStyleId =
-              typeof node.fillStyleId === "symbol" ? "mixed" : node.fillStyleId;
+            previousStyleId = typeof node.fillStyleId === "symbol" ? "mixed" : node.fillStyleId;
             await node.setFillStyleIdAsync(style.id);
-            linkedStyleId =
-              typeof node.fillStyleId === "symbol" ? "mixed" : node.fillStyleId;
+            linkedStyleId = typeof node.fillStyleId === "symbol" ? "mixed" : node.fillStyleId;
           } else {
             if (
               !("setStrokeStyleIdAsync" in node) ||
@@ -1377,11 +1429,9 @@ const handleRequest = async (request: ServerRequest): Promise<PluginResponse> =>
             ) {
               throw new Error(`Node does not support stroke styles: ${node.id} (${node.type})`);
             }
-            previousStyleId =
-              typeof node.strokeStyleId === "symbol" ? "mixed" : node.strokeStyleId;
+            previousStyleId = typeof node.strokeStyleId === "symbol" ? "mixed" : node.strokeStyleId;
             await node.setStrokeStyleIdAsync(style.id);
-            linkedStyleId =
-              typeof node.strokeStyleId === "symbol" ? "mixed" : node.strokeStyleId;
+            linkedStyleId = typeof node.strokeStyleId === "symbol" ? "mixed" : node.strokeStyleId;
           }
 
           if (linkedStyleId !== style.id) {
@@ -2879,6 +2929,109 @@ const handleRequest = async (request: ServerRequest): Promise<PluginResponse> =>
             y: set.y,
             width: set.width,
             height: set.height,
+          },
+        };
+      }
+      case "create_instance": {
+        if (figma.editorType !== "figma") {
+          throw new Error("create_instance is only available in Figma Design");
+        }
+        const componentId = request.nodeIds?.[0];
+        if (!componentId) {
+          throw new Error("componentId is required for create_instance");
+        }
+
+        const params = request.params ?? {};
+        const properties = parseInstanceProperties(params.properties, "create_instance");
+        const source = await getSceneNodeById(componentId);
+
+        let component: ComponentNode;
+        if (source.type === "COMPONENT") {
+          component = source;
+        } else if (source.type === "COMPONENT_SET") {
+          const defaultVariant = source.defaultVariant;
+          if (!defaultVariant || defaultVariant.type !== "COMPONENT") {
+            throw new Error(`create_instance: Component Set ${componentId} has no default variant`);
+          }
+          component = defaultVariant;
+        } else {
+          throw new Error(
+            `create_instance: ${componentId} is a ${source.type}, expected COMPONENT or COMPONENT_SET`
+          );
+        }
+
+        const instance = component.createInstance();
+        try {
+          if (typeof params.name === "string") {
+            instance.name = params.name;
+          }
+          await appendToParentIfProvided(instance, params.parentId);
+          positionNode(instance, params.x, params.y);
+          resizeNodeIfSupported(instance, params.width, params.height);
+          if (properties && Object.keys(properties).length > 0) {
+            applyInstanceProperties(instance, properties, "create_instance");
+          }
+        } catch (error) {
+          instance.remove();
+          throw error;
+        }
+
+        const mainComponent = await instance.getMainComponentAsync();
+        return {
+          type: request.type,
+          requestId: request.requestId,
+          data: {
+            nodeId: instance.id,
+            nodeName: instance.name,
+            componentId: mainComponent?.id ?? component.id,
+            componentName: mainComponent?.name ?? component.name,
+            parentId: instance.parent?.id,
+            x: instance.x,
+            y: instance.y,
+            width: instance.width,
+            height: instance.height,
+            componentProperties: serializeInstanceProperties(instance.componentProperties),
+          },
+        };
+      }
+      case "set_instance_properties": {
+        if (figma.editorType !== "figma") {
+          throw new Error("set_instance_properties is only available in Figma Design");
+        }
+        const nodeId = request.nodeIds?.[0];
+        if (!nodeId) {
+          throw new Error("nodeId is required for set_instance_properties");
+        }
+
+        const properties = parseInstanceProperties(
+          request.params?.properties,
+          "set_instance_properties"
+        );
+        if (!properties || Object.keys(properties).length === 0) {
+          throw new Error("set_instance_properties requires at least one property");
+        }
+
+        const node = await getSceneNodeById(nodeId);
+        if (node.type !== "INSTANCE") {
+          throw new Error(
+            `set_instance_properties: ${nodeId} is a ${node.type}, expected INSTANCE`
+          );
+        }
+
+        const previousProperties = serializeInstanceProperties(node.componentProperties);
+        applyInstanceProperties(node, properties, "set_instance_properties");
+        const mainComponent = await node.getMainComponentAsync();
+
+        return {
+          type: request.type,
+          requestId: request.requestId,
+          data: {
+            nodeId: node.id,
+            nodeName: node.name,
+            componentId: mainComponent?.id,
+            componentName: mainComponent?.name,
+            previousProperties,
+            componentProperties: serializeInstanceProperties(node.componentProperties),
           },
         };
       }
