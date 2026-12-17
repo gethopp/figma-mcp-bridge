@@ -1,56 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import hoppLogo from "./assets/hopp-logo.png";
-
-type RequestType =
-  | "get_document"
-  | "get_selection"
-  | "get_node"
-  | "get_layout_tree"
-  | "get_styles"
-  | "get_metadata"
-  | "get_design_context"
-  | "get_variable_defs"
-  | "get_screenshot"
-  | "set_node_visibility"
-  | "set_text_content"
-  | "set_text_properties"
-  | "set_node_properties"
-  | "set_solid_fill"
-  | "set_gradient_fill"
-  | "set_effects"
-  | "set_stroke_properties"
-  | "set_auto_layout"
-  | "create_frame"
-  | "create_text"
-  | "create_shape"
-  | "create_image"
-  | "duplicate_nodes"
-  | "reparent_nodes"
-  | "group_nodes"
-  | "ungroup_node"
-  | "set_selection"
-  | "scroll_and_zoom_into_view"
-  | "delete_nodes";
-
-type ServerRequest = {
-  type: RequestType;
-  requestId: string;
-  nodeIds?: string[];
-  params?: Record<string, unknown>;
-};
-
-type PluginResponse = {
-  type: RequestType;
-  requestId: string;
-  data?: unknown;
-  error?: string;
-};
-
-type PluginStatus = {
-  fileName: string;
-  fileKey: string;
-  selectionCount: number;
-};
+import type { PluginStatus, ServerRequest, UiMessage } from "../shared/protocol";
 
 // `||` (not `??`) so an empty build-time value falls back to the default.
 // A custom endpoint must also be listed in manifest.json's
@@ -110,7 +60,7 @@ export default function App() {
     window.addEventListener("message", handleMessage);
     // The main thread reads the persisted state asynchronously, so ask for it
     // on mount rather than relying on a broadcast we may have missed.
-    parent.postMessage({ pluginMessage: { type: "request-ui-state" } }, "*");
+    parent.postMessage({ pluginMessage: { type: "request-ui-state" } satisfies UiMessage }, "*");
     return () => {
       window.removeEventListener("message", handleMessage);
     };
@@ -119,7 +69,10 @@ export default function App() {
   const toggleCollapsed = () => {
     setCollapsed((previous) => {
       const next = !previous;
-      parent.postMessage({ pluginMessage: { type: "set-ui-collapsed", collapsed: next } }, "*");
+      parent.postMessage(
+        { pluginMessage: { type: "set-ui-collapsed", collapsed: next } satisfies UiMessage },
+        "*"
+      );
       return next;
     });
   };
@@ -148,7 +101,7 @@ export default function App() {
 
       ws.onopen = () => {
         setConnected(true);
-        parent.postMessage({ pluginMessage: { type: "ui-ready" } }, "*");
+        parent.postMessage({ pluginMessage: { type: "ui-ready" } satisfies UiMessage }, "*");
       };
 
       ws.onclose = () => {
@@ -170,7 +123,10 @@ export default function App() {
       ws.onmessage = (event) => {
         if (disposed || socketRef.current !== ws) return;
         const payload = JSON.parse(event.data) as ServerRequest;
-        parent.postMessage({ pluginMessage: { type: "server-request", payload } }, "*");
+        parent.postMessage(
+          { pluginMessage: { type: "server-request", payload } satisfies UiMessage },
+          "*"
+        );
       };
     };
 

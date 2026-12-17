@@ -1,5 +1,5 @@
-import { handleRequest } from "./legacy";
-import type { ServerRequest } from "./legacy";
+import type { PluginMessage, UiMessage } from "../shared/protocol";
+import { dispatch } from "./dispatch";
 
 let cachedFallbackFileKey: string | null = null;
 
@@ -39,7 +39,7 @@ const sendStatus = () => {
       fileKey: getFileKey(),
       selectionCount: figma.currentPage.selection.length,
     },
-  });
+  } satisfies PluginMessage);
 };
 
 const UI_WIDTH = 320;
@@ -55,7 +55,10 @@ const applyUiSize = () => {
 };
 
 const postUiCollapseState = () => {
-  figma.ui.postMessage({ type: "ui-collapse-state", payload: { collapsed: uiCollapsed } });
+  figma.ui.postMessage({
+    type: "ui-collapse-state",
+    payload: { collapsed: uiCollapsed },
+  } satisfies PluginMessage);
 };
 
 // Start hidden so the window never flashes at full height before the stored
@@ -81,7 +84,7 @@ figma.on("selectionchange", () => {
   sendStatus();
 });
 
-figma.ui.onmessage = async (message) => {
+figma.ui.onmessage = async (message: UiMessage) => {
   if (message.type === "ui-ready") {
     sendStatus();
     return;
@@ -102,7 +105,7 @@ figma.ui.onmessage = async (message) => {
   }
 
   if (message.type === "server-request") {
-    const response = await handleRequest(message.payload as ServerRequest);
+    const response = await dispatch(message.payload);
     try {
       figma.ui.postMessage(response);
     } catch (err) {
@@ -110,7 +113,7 @@ figma.ui.onmessage = async (message) => {
         type: response.type,
         requestId: response.requestId,
         error: err instanceof Error ? err.message : String(err),
-      });
+      } satisfies PluginMessage);
     }
   }
 };

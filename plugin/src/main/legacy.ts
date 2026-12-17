@@ -2,6 +2,14 @@ import { serializeNode } from "./serializer";
 import type { SerializableNode } from "./serializer";
 import { addLayersToFrame } from "../html-figma/figma";
 import { getPrototypeConnections, scanPrototype, tracePrototypeFlow } from "./prototype";
+import type { PluginResponse, ServerRequest } from "../shared/protocol";
+import { parseHexColor } from "./appearance/colors";
+import {
+  isFigJam,
+  requireFigJamApi,
+  requirePrototypes,
+  requireWritableEditor,
+} from "./figma/editor";
 
 type RequestType =
   | "get_document"
@@ -14,7 +22,6 @@ type RequestType =
   | "get_styles"
   | "get_metadata"
   | "get_design_context"
-  | "get_variable_defs"
   | "get_screenshot"
   | "set_node_visibility"
   | "set_text_content"
@@ -62,65 +69,6 @@ type RequestType =
   | "set_timeline_duration"
   | "create_component_from_node"
   | "combine_as_variants";
-
-type ServerRequestParams = Record<string, unknown> & {
-  format?: "PNG" | "SVG" | "JPG" | "PDF";
-  scale?: number;
-  /**
-   * When true, export the node using its absolute bounds (the same behavior
-   * exposed by Figma REST image export via `use_absolute_bounds`). This clips
-   * raster exports such as PNG to the node's logical bounds instead of the
-   * rendered/tight bounds including overflow/effects.
-   */
-  clip?: boolean;
-  depth?: number;
-  maxNodes?: number;
-  includeEmpty?: boolean;
-  includePrototype?: boolean;
-  maxScreens?: number;
-  maxNodesPerScreen?: number;
-  styleId?: string;
-  animationStyleId?: string;
-  animationStyleData?: Record<string, unknown>;
-  field?: any;
-  track?: any;
-  timelineId?: string;
-  duration?: number;
-};
-
-export type ServerRequest = {
-  type: RequestType;
-  requestId: string;
-  nodeIds?: string[];
-  params?: ServerRequestParams;
-};
-
-type PluginResponse = {
-  type: string;
-  requestId: string;
-  data?: unknown;
-  error?: string;
-};
-
-const serializeVariableValue = (value: VariableValue): unknown => {
-  if (typeof value === "object" && value !== null) {
-    if ("type" in value && value.type === "VARIABLE_ALIAS") {
-      return { type: "VARIABLE_ALIAS", id: value.id };
-    }
-    if ("r" in value && "g" in value && "b" in value) {
-      // It's an RGB or RGBA color
-      const color = value as RGBA;
-      return {
-        type: "COLOR",
-        r: color.r,
-        g: color.g,
-        b: color.b,
-        a: "a" in color ? color.a : 1,
-      };
-    }
-  }
-  return value;
-};
 
 const isSceneNode = (node: BaseNode | null): node is SceneNode =>
   node !== null && node.type !== "DOCUMENT" && node.type !== "PAGE";
@@ -181,31 +129,6 @@ const getParentNodeById = async (parentId: string): Promise<BaseNode & ChildrenM
     await parent.loadAsync();
   }
   return parent;
-};
-
-const parseHexColor = (hex: string): RGB => {
-  const normalized = hex.trim().replace(/^#/, "");
-  if (normalized.length !== 3 && normalized.length !== 6) {
-    throw new Error(`Invalid hex color: ${hex}`);
-  }
-
-  const expanded =
-    normalized.length === 3
-      ? normalized
-          .split("")
-          .map((char) => `${char}${char}`)
-          .join("")
-      : normalized;
-
-  if (!/^[0-9a-fA-F]{6}$/.test(expanded)) {
-    throw new Error(`Invalid hex color: ${hex}`);
-  }
-
-  return {
-    r: parseInt(expanded.slice(0, 2), 16) / 255,
-    g: parseInt(expanded.slice(2, 4), 16) / 255,
-    b: parseInt(expanded.slice(4, 6), 16) / 255,
-  };
 };
 
 const setSolidFill = (
@@ -340,26 +263,7 @@ const decodeBase64ToBytes = (base64: string): Uint8Array => {
   }
 };
 
-const isFigJam = (): boolean => figma.editorType === "figjam";
-
-/**
- * Guards the FigJam-only `figma.create*` helpers. Returns a clear error when the
- * plugin is running outside FigJam or when the installed typings expose the API
- * but the loaded plugin build does not (e.g. a manifest whose `editorType` omits
- * "figjam"), which otherwise surfaces as an opaque "not a function".
- */
-const requireFigJamApi = (toolName: string, apiName: string, api: unknown): void => {
-  if (!isFigJam()) {
-    throw new Error(`${toolName} is only available in FigJam`);
-  }
-  if (typeof api !== "function") {
-    throw new Error(
-      `${toolName} unavailable: figma.${apiName} is missing. Run the plugin in FigJam with "figjam" in the manifest editorType.`
-    );
-  }
-};
-
-const EDIT_REQUEST_TYPES = new Set<RequestType>([
+const EDIT_REQUEST_TYPES: ReadonlySet<string> = new Set<RequestType>([
   "set_node_visibility",
   "set_text_content",
   "set_text_properties",
@@ -404,22 +308,6 @@ const EDIT_REQUEST_TYPES = new Set<RequestType>([
   "create_component_from_node",
   "combine_as_variants",
 ]);
-
-const requireEditorMode = (toolName: RequestType): void => {
-  // Dev Mode is read-only — every figma.create*/setter throws at runtime there,
-  // and the resulting errors are confusing. Reject up front with a clear hint.
-  if (figma.editorType === "dev") {
-    throw new Error(
-      `${toolName} requires the plugin to be opened in Figma's design editor (Dev Mode is read-only). Switch to the design editor and re-run.`
-    );
-  }
-};
-
-const requirePrototypes = (toolName: string): void => {
-  if (isFigJam()) {
-    throw new Error(`${toolName} is not available in FigJam (FigJam files have no prototypes)`);
-  }
-};
 
 /**
  * combine_as_variants layout. figma.combineAsVariants leaves every variant at (0,0)
@@ -485,7 +373,7 @@ async function getLayoutTree(rootId: string, maxNodes = 2000) {
 export const handleRequest = async (request: ServerRequest): Promise<PluginResponse> => {
   try {
     if (EDIT_REQUEST_TYPES.has(request.type)) {
-      requireEditorMode(request.type);
+      requireWritableEditor(request.type);
     }
     switch (request.type) {
       case "get_document":
@@ -745,95 +633,6 @@ export const handleRequest = async (request: ServerRequest): Promise<PluginRespo
             },
             selectionCount: selection.length,
             context: contextNodes,
-          },
-        };
-      }
-      case "get_variable_defs": {
-        if (isFigJam()) {
-          // FigJam may not support the full variables API.
-          try {
-            const collections = await figma.variables.getLocalVariableCollectionsAsync();
-            const variableData = await Promise.all(
-              collections.map(async (collection) => {
-                const variables = await Promise.all(
-                  collection.variableIds.map((id) => figma.variables.getVariableByIdAsync(id))
-                );
-                return {
-                  id: collection.id,
-                  name: collection.name,
-                  modes: collection.modes.map((mode) => ({
-                    modeId: mode.modeId,
-                    name: mode.name,
-                  })),
-                  variables: variables
-                    .filter((v): v is Variable => v !== null)
-                    .map((variable) => ({
-                      id: variable.id,
-                      name: variable.name,
-                      resolvedType: variable.resolvedType,
-                      valuesByMode: Object.fromEntries(
-                        Object.entries(variable.valuesByMode).map(([modeId, value]) => [
-                          modeId,
-                          serializeVariableValue(value),
-                        ])
-                      ),
-                    })),
-                };
-              })
-            );
-            return {
-              type: request.type,
-              requestId: request.requestId,
-              data: {
-                collections: variableData,
-              },
-            };
-          } catch {
-            return {
-              type: request.type,
-              requestId: request.requestId,
-              data: {
-                collections: [],
-                note: "Variables are not available in FigJam",
-              },
-            };
-          }
-        }
-
-        const collections = await figma.variables.getLocalVariableCollectionsAsync();
-        const variableData = await Promise.all(
-          collections.map(async (collection) => {
-            const variables = await Promise.all(
-              collection.variableIds.map((id) => figma.variables.getVariableByIdAsync(id))
-            );
-            return {
-              id: collection.id,
-              name: collection.name,
-              modes: collection.modes.map((mode) => ({
-                modeId: mode.modeId,
-                name: mode.name,
-              })),
-              variables: variables
-                .filter((v): v is Variable => v !== null)
-                .map((variable) => ({
-                  id: variable.id,
-                  name: variable.name,
-                  resolvedType: variable.resolvedType,
-                  valuesByMode: Object.fromEntries(
-                    Object.entries(variable.valuesByMode).map(([modeId, value]) => [
-                      modeId,
-                      serializeVariableValue(value),
-                    ])
-                  ),
-                })),
-            };
-          })
-        );
-        return {
-          type: request.type,
-          requestId: request.requestId,
-          data: {
-            collections: variableData,
           },
         };
       }

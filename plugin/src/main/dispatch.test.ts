@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { handleRequest } from "./legacy";
+import { dispatch } from "./dispatch";
 
 const WRITE_REQUEST_TYPES = [
   "set_node_visibility",
@@ -47,9 +47,6 @@ const WRITE_REQUEST_TYPES = [
   "combine_as_variants",
 ];
 
-/** Requests reach the sandbox as parsed JSON from the UI relay. */
-const send = (request: object) => handleRequest(JSON.parse(JSON.stringify(request)));
-
 const page = { id: "0:1", name: "Page 1", selection: [] as unknown[] };
 const frame = { id: "1:2", name: "Card", type: "FRAME" };
 
@@ -60,6 +57,10 @@ const installFigma = (editorType: string) =>
       root: { name: "Design file", children: [page] },
       currentPage: page,
       getNodeByIdAsync: async (id: string) => (id === frame.id ? frame : null),
+      variables: {
+        getLocalVariableCollectionsAsync: async () => [],
+        getVariableByIdAsync: async () => null,
+      },
     },
   });
 
@@ -71,7 +72,7 @@ afterEach(() => {
 describe("request dispatch", () => {
   test("rejects unknown request types", async () => {
     installFigma("figma");
-    expect(await send({ type: "nope", requestId: "r1" })).toEqual({
+    expect(await dispatch({ type: "nope", requestId: "r1" })).toEqual({
       type: "nope",
       requestId: "r1",
       error: "Unknown request type: nope",
@@ -82,7 +83,7 @@ describe("request dispatch", () => {
     installFigma("dev");
     expect(WRITE_REQUEST_TYPES).toHaveLength(43);
     for (const type of WRITE_REQUEST_TYPES) {
-      expect(await send({ type, requestId: type })).toEqual({
+      expect(await dispatch({ type, requestId: type })).toEqual({
         type,
         requestId: type,
         error: `${type} requires the plugin to be opened in Figma's design editor (Dev Mode is read-only). Switch to the design editor and re-run.`,
@@ -92,7 +93,7 @@ describe("request dispatch", () => {
 
   test("allows reads in Dev Mode", async () => {
     installFigma("dev");
-    expect(await send({ type: "get_metadata", requestId: "r2" })).toEqual({
+    expect(await dispatch({ type: "get_metadata", requestId: "r2" })).toEqual({
       type: "get_metadata",
       requestId: "r2",
       data: {
@@ -104,11 +105,16 @@ describe("request dispatch", () => {
         pages: [{ id: "0:1", name: "Page 1" }],
       },
     });
+    expect(await dispatch({ type: "get_variable_defs", requestId: "r7" })).toEqual({
+      type: "get_variable_defs",
+      requestId: "r7",
+      data: { collections: [] },
+    });
   });
 
   test("allows selection changes in Dev Mode", async () => {
     installFigma("dev");
-    const response = await send({
+    const response = await dispatch({
       type: "set_selection",
       requestId: "r3",
       nodeIds: [frame.id],
@@ -123,13 +129,13 @@ describe("request dispatch", () => {
 
   test("returns handler errors in the response envelope", async () => {
     installFigma("figma");
-    expect(await send({ type: "get_node", requestId: "r4" })).toEqual({
+    expect(await dispatch({ type: "get_node", requestId: "r4" })).toEqual({
       type: "get_node",
       requestId: "r4",
       error: "nodeIds is required for get_node",
     });
     expect(
-      await send({
+      await dispatch({
         type: "set_selection",
         requestId: "r5",
         nodeIds: ["9:9"],
@@ -140,7 +146,7 @@ describe("request dispatch", () => {
   test("stringifies non-Error failures", async () => {
     installFigma("figma");
     expect(
-      await send({
+      await dispatch({
         type: "run_script",
         requestId: "r6",
         params: { code: 'throw "boom";' },
