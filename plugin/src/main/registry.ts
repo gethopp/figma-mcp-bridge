@@ -9,6 +9,22 @@ import { createPage, getMetadata } from "./document/pages";
 import { getScreenshot } from "./document/screenshot";
 import { getPrototypeConnections, tracePrototypeFlow } from "./prototype/connections";
 import { setReactions } from "./prototype/reactions";
+import {
+  alignToGrid,
+  distributeHorizontally,
+  distributeVertically,
+  placeBelow,
+  placeRightOf,
+} from "./layout/arrange";
+import { setAutoLayout } from "./layout/autoLayout";
+import { setNodeConstraints } from "./layout/constraints";
+import { fitToContent } from "./layout/fitToContent";
+import { createFrame, createSection } from "./nodes/containers";
+import { deleteNodes } from "./nodes/deleteNodes";
+import { duplicateNodes, duplicateWithOffset } from "./nodes/duplicate";
+import { groupNodes, reparentNodes, ungroupNode } from "./nodes/hierarchy";
+import { setNodeProperties, setNodeVisibility } from "./nodes/properties";
+import { createShape } from "./nodes/shapes";
 import { getSelection, setSelection } from "./session/selection";
 import { scrollAndZoomIntoView } from "./session/viewport";
 import { applyPaintStyle } from "./styles/applyPaintStyle";
@@ -44,6 +60,29 @@ export const registry = {
   get_screenshot: { access: "read", run: getScreenshot },
   get_metadata: { access: "read", run: getMetadata },
   create_page: { access: "write", run: createPage },
+
+  // nodes
+  create_frame: { access: "write", run: createFrame },
+  create_section: { access: "write", run: createSection },
+  create_shape: { access: "write", run: createShape },
+  set_node_properties: { access: "write", run: setNodeProperties },
+  set_node_visibility: { access: "write", run: setNodeVisibility },
+  duplicate_nodes: { access: "write", run: duplicateNodes },
+  duplicate_with_offset: { access: "write", run: duplicateWithOffset },
+  reparent_nodes: { access: "write", run: reparentNodes },
+  group_nodes: { access: "write", run: groupNodes },
+  ungroup_node: { access: "write", run: ungroupNode },
+  delete_nodes: { access: "write", run: deleteNodes },
+
+  // layout
+  set_node_constraints: { access: "write", run: setNodeConstraints },
+  set_auto_layout: { access: "write", run: setAutoLayout },
+  fit_to_content: { access: "write", run: fitToContent },
+  distribute_horizontally: { access: "write", run: distributeHorizontally },
+  distribute_vertically: { access: "write", run: distributeVertically },
+  align_to_grid: { access: "write", run: alignToGrid },
+  place_below: { access: "write", run: placeBelow },
+  place_right_of: { access: "write", run: placeRightOf },
 
   // appearance
   set_solid_fill: { access: "write", run: setSolidFill },
