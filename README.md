@@ -91,7 +91,7 @@ If you want to know more about how it works, read the [How it works](#how-it-wor
 | `set_text_content`             | Replace the contents of a text node (TEXT, FigJam sticky, or shape label)                                |
 | `set_text_properties`          | Patch font, size, alignment, auto-resize, color, and bounds on text nodes/sublayers                      |
 | `set_node_properties`          | Patch common node properties: name, position, size, visibility, opacity, corner radius (single or batch) |
-| `set_node_constraints`         | Set native Figma constraints (horizontal/vertical) for one or multiple compatible nodes                |
+| `set_node_constraints`         | Set native Figma constraints (horizontal/vertical) for one or multiple compatible nodes                  |
 | `apply_paint_style`            | Link local Figma Paint Styles to fills or strokes (single or batch), preserving the native style ID      |
 | `create_component_from_node`   | Convert a frame (or other eligible node) into a Component in place                                       |
 | `combine_as_variants`          | Combine Components into a Component Set (Variants) and lay the variants out                              |
@@ -237,9 +237,15 @@ bun run format:check  # verify formatting without writing (useful in CI)
 
 ## Structure
 
+To work on the plugin, start with [plugin/AGENTS.md](plugin/AGENTS.md). It follows one request from the UI to its handler and explains where new tools go.
+
 ```
 Figma-MCP-Bridge/
 ├── plugin/   # Figma plugin (TypeScript/React)
+│   └── src/
+│       ├── main/     # Sandbox: entry point, dispatcher, operation registry, one folder per Figma domain
+│       ├── ui/       # Plugin window: WebSocket relay to the MCP server
+│       └── shared/   # Message types shared by the UI and the sandbox
 └── server/   # MCP server (TypeScript/Node.js)
     └── src/
         ├── index.ts      # Entry point
