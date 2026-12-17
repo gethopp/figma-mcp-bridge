@@ -1,46 +1,7 @@
-import { toHex } from "./appearance/colors";
-
-// --- Serialized paint types (discriminated union) ---
-type SerializedSolidPaint = {
-  type: "SOLID";
-  color: string;
-  opacity?: number;
-};
-
-type SerializedGradientPaint = {
-  type: "GRADIENT_LINEAR" | "GRADIENT_RADIAL" | "GRADIENT_ANGULAR" | "GRADIENT_DIAMOND";
-  gradientStops: { color: string; opacity: number; position: number }[];
-  gradientTransform: Transform;
-  opacity?: number;
-};
-
-type SerializedImagePaint = {
-  type: "IMAGE";
-  scaleMode: string;
-  imageHash?: string | null;
-  imageTransform?: Transform;
-  opacity?: number;
-};
-
-type SerializedPaint = SerializedSolidPaint | SerializedGradientPaint | SerializedImagePaint;
-
-// --- Serialized effect types ---
-type SerializedShadowEffect = {
-  type: "DROP_SHADOW" | "INNER_SHADOW";
-  color: string;
-  opacity: number;
-  offset: { x: number; y: number };
-  radius: number;
-  spread?: number;
-  blendMode: string;
-};
-
-type SerializedBlurEffect = {
-  type: "LAYER_BLUR" | "BACKGROUND_BLUR";
-  radius: number;
-};
-
-type SerializedEffect = SerializedShadowEffect | SerializedBlurEffect;
+import { serializeEffects } from "./appearance/effects";
+import type { SerializedEffect } from "./appearance/effects";
+import { serializePaints } from "./appearance/paints";
+import type { SerializedPaint } from "./appearance/paints";
 
 // --- Serialized auto-layout ---
 type SerializedAutoLayout = {
@@ -101,87 +62,6 @@ type SerializedNode = {
 };
 
 const isMixed = (value: unknown): value is symbol => typeof value === "symbol";
-
-const serializeGradientStops = (
-  stops: readonly ColorStop[]
-): { color: string; opacity: number; position: number }[] =>
-  stops.map((stop) => ({
-    color: toHex(stop.color),
-    opacity: stop.color.a,
-    position: stop.position,
-  }));
-
-const serializePaints = (
-  paints: readonly Paint[] | symbol | undefined
-): SerializedPaint[] | "mixed" => {
-  if (isMixed(paints)) return "mixed";
-  if (!paints || !Array.isArray(paints)) return [];
-
-  return paints
-    .filter((paint) => paint.visible !== false)
-    .flatMap((paint): SerializedPaint[] => {
-      switch (paint.type) {
-        case "SOLID":
-          return [
-            {
-              type: "SOLID",
-              color: toHex(paint.color),
-              opacity: paint.opacity,
-            },
-          ];
-        case "GRADIENT_LINEAR":
-        case "GRADIENT_RADIAL":
-        case "GRADIENT_ANGULAR":
-        case "GRADIENT_DIAMOND":
-          return [
-            {
-              type: paint.type,
-              gradientStops: serializeGradientStops(paint.gradientStops),
-              gradientTransform: paint.gradientTransform,
-              opacity: paint.opacity,
-            },
-          ];
-        case "IMAGE":
-          return [
-            {
-              type: "IMAGE",
-              scaleMode: paint.scaleMode,
-              imageHash: paint.imageHash,
-              imageTransform: paint.imageTransform,
-              opacity: paint.opacity,
-            },
-          ];
-        default:
-          return [];
-      }
-    });
-};
-
-const serializeEffects = (effects: readonly Effect[]): SerializedEffect[] =>
-  effects
-    .filter((effect) => effect.visible !== false)
-    .flatMap((effect): SerializedEffect[] => {
-      switch (effect.type) {
-        case "DROP_SHADOW":
-        case "INNER_SHADOW":
-          return [
-            {
-              type: effect.type,
-              color: toHex(effect.color),
-              opacity: effect.color.a,
-              offset: effect.offset,
-              radius: effect.radius,
-              spread: effect.spread,
-              blendMode: effect.blendMode,
-            },
-          ];
-        case "LAYER_BLUR":
-        case "BACKGROUND_BLUR":
-          return [{ type: effect.type, radius: effect.radius }];
-        default:
-          return [];
-      }
-    });
 
 const serializeLineHeight = (lineHeight: LineHeight | symbol) => {
   if (isMixed(lineHeight)) return "mixed";

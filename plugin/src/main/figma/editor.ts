@@ -27,6 +27,12 @@ export const requireWritableEditor = (toolName: string): void => {
   }
 };
 
+export const requireFigmaDesign = (toolName: string): void => {
+  if (figma.editorType !== "figma") {
+    throw new Error(`${toolName} is only available in Figma Design`);
+  }
+};
+
 export const requirePrototypes = (toolName: string): void => {
   if (isFigJam()) {
     throw new Error(`${toolName} is not available in FigJam (FigJam files have no prototypes)`);

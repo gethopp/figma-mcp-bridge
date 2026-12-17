@@ -3,13 +3,17 @@ import type { SerializableNode } from "./serializer";
 import { addLayersToFrame } from "../html-figma/figma";
 import { getPrototypeConnections, scanPrototype, tracePrototypeFlow } from "./prototype";
 import type { PluginResponse, ServerRequest } from "../shared/protocol";
-import { parseHexColor } from "./appearance/colors";
 import {
   isFigJam,
   requireFigJamApi,
   requirePrototypes,
   requireWritableEditor,
 } from "./figma/editor";
+import { getParentNodeById, getSceneNodeById, supportsChildren } from "./figma/lookup";
+import { appendToParentIfProvided, positionNode, resizeNodeIfSupported } from "./figma/placement";
+import { applySolidPaint } from "./appearance/fills";
+import { solidPaint } from "./appearance/paints";
+import { ensureFont } from "./text/fonts";
 
 type RequestType =
   | "get_document"
@@ -19,24 +23,15 @@ type RequestType =
   | "trace_prototype_flow"
   | "set_reactions"
   | "get_layout_tree"
-  | "get_styles"
   | "get_metadata"
   | "get_design_context"
   | "get_screenshot"
   | "set_node_visibility"
-  | "set_text_content"
-  | "set_text_properties"
   | "set_node_properties"
   | "set_node_constraints"
-  | "apply_paint_style"
-  | "set_solid_fill"
-  | "set_gradient_fill"
-  | "set_effects"
-  | "set_stroke_properties"
   | "set_auto_layout"
   | "create_page"
   | "create_frame"
-  | "create_text"
   | "create_shape"
   | "create_image"
   | "create_svg"
@@ -66,194 +61,15 @@ type RequestType =
   | "remove_animation_style"
   | "apply_manual_keyframe_track"
   | "remove_manual_keyframe_track"
-  | "set_timeline_duration"
-  | "create_component_from_node"
-  | "combine_as_variants";
-
-const isSceneNode = (node: BaseNode | null): node is SceneNode =>
-  node !== null && node.type !== "DOCUMENT" && node.type !== "PAGE";
+  | "set_timeline_duration";
 
 const CONSTRAINT_TYPES: readonly ConstraintType[] = ["MIN", "MAX", "CENTER", "STRETCH", "SCALE"];
 
 const isConstraintType = (value: unknown): value is ConstraintType =>
   CONSTRAINT_TYPES.some((constraint) => constraint === value);
 
-const getSceneNodeById = async (nodeId: string): Promise<SceneNode> => {
-  const node = await figma.getNodeByIdAsync(nodeId);
-  if (!isSceneNode(node)) {
-    throw new Error(`Node not found: ${nodeId}`);
-  }
-  return node;
-};
-
-/**
- * A node whose text can be edited: a TEXT node itself, or the text sublayer of
- * a FigJam STICKY / SHAPE_WITH_TEXT node. `node` is the outer scene node (for
- * id/name/position), `text` is the editable target.
- */
-type TextTarget =
-  | { kind: "text"; node: TextNode; text: TextNode }
-  | { kind: "sublayer"; node: StickyNode | ShapeWithTextNode; text: TextSublayerNode };
-
-const getTextTargetById = async (nodeId: string, toolName: string): Promise<TextTarget> => {
-  const node = await figma.getNodeByIdAsync(nodeId);
-  if (!isSceneNode(node)) {
-    throw new Error(`Node not found: ${nodeId}`);
-  }
-  if (node.type === "TEXT") {
-    return { kind: "text", node, text: node };
-  }
-  if (node.type === "STICKY" || node.type === "SHAPE_WITH_TEXT") {
-    return { kind: "sublayer", node, text: node.text };
-  }
-  throw new Error(
-    `${toolName} supports TEXT, STICKY, and SHAPE_WITH_TEXT nodes (got ${node.type}: ${nodeId})`
-  );
-};
-
-const supportsChildren = (node: BaseNode): node is BaseNode & ChildrenMixin =>
-  "appendChild" in node;
-
 const isMotionNode = (node: SceneNode): node is SceneNode & MotionNodeMixin =>
   "applyAnimationStyle" in node;
-
-const getParentNodeById = async (parentId: string): Promise<BaseNode & ChildrenMixin> => {
-  const parent = await figma.getNodeByIdAsync(parentId);
-  if (!parent || parent.type === "DOCUMENT" || !supportsChildren(parent)) {
-    throw new Error(`Parent does not support children: ${parentId}`);
-  }
-  // Under `documentAccess: "dynamic-page"` a page's children are inaccessible
-  // until the page is explicitly loaded, so every caller would otherwise have
-  // to guard before appending.
-  if (parent.type === "PAGE") {
-    await parent.loadAsync();
-  }
-  return parent;
-};
-
-const setSolidFill = (
-  node: SceneNode,
-  fillHex: string,
-  fillOpacity?: number,
-  target: "fill" | "stroke" = "fill"
-): void => {
-  const paint: SolidPaint = {
-    type: "SOLID",
-    color: parseHexColor(fillHex),
-    opacity: fillOpacity ?? 1,
-  };
-
-  if (target === "stroke") {
-    if (!("strokes" in node)) {
-      throw new Error(`Node does not support strokes: ${node.id}`);
-    }
-    (node as GeometryMixin & { strokes: ReadonlyArray<Paint> }).strokes = [paint];
-    return;
-  }
-
-  if (!("fills" in node)) {
-    throw new Error(`Node does not support fills: ${node.id}`);
-  }
-  (node as GeometryMixin & { fills: ReadonlyArray<Paint> }).fills = [paint];
-};
-
-type GradientStopInput = { position: number; hex: string; opacity?: number };
-type GradientPaintType =
-  "GRADIENT_LINEAR" | "GRADIENT_RADIAL" | "GRADIENT_ANGULAR" | "GRADIENT_DIAMOND";
-
-const buildGradientPaint = (
-  paintType: GradientPaintType,
-  stops: GradientStopInput[],
-  transform: Transform | undefined,
-  opacity: number | undefined
-): GradientPaint => {
-  const colorStops = stops.map((stop) => {
-    const rgb = parseHexColor(stop.hex);
-    return {
-      position: stop.position,
-      color: { r: rgb.r, g: rgb.g, b: rgb.b, a: stop.opacity ?? 1 },
-    };
-  });
-  // Identity transform: [[1,0,0],[0,1,0]] (Figma-default, horizontal L→R).
-  const gradientTransform: Transform = transform ?? [
-    [1, 0, 0],
-    [0, 1, 0],
-  ];
-  const paint: GradientPaint = {
-    type: paintType,
-    gradientStops: colorStops,
-    gradientTransform,
-    opacity: opacity ?? 1,
-  };
-  return paint;
-};
-
-const loadFontsForTextNode = async (node: TextNode | TextSublayerNode): Promise<void> => {
-  const fonts = new Map<string, FontName>();
-
-  if (node.characters.length > 0) {
-    for (const font of node.getRangeAllFontNames(0, node.characters.length)) {
-      fonts.set(`${font.family}::${font.style}`, font);
-    }
-  } else if (typeof node.fontName !== "symbol") {
-    fonts.set(`${node.fontName.family}::${node.fontName.style}`, node.fontName);
-  } else {
-    throw new Error(
-      `Cannot determine font for empty mixed-font text node: ${"id" in node ? node.id : "text sublayer"}`
-    );
-  }
-
-  await Promise.all([...fonts.values()].map((font) => figma.loadFontAsync(font)));
-};
-
-const ensureFont = async (family: string, style: string): Promise<FontName> => {
-  const font: FontName = { family, style };
-  await figma.loadFontAsync(font);
-  return font;
-};
-
-const applyTextFill = (
-  node: TextNode | TextSublayerNode,
-  fillHex: string,
-  fillOpacity?: number
-): void => {
-  node.fills = [
-    {
-      type: "SOLID",
-      color: parseHexColor(fillHex),
-      opacity: fillOpacity ?? 1,
-    },
-  ];
-};
-
-const positionNode = (node: SceneNode, x: unknown, y: unknown): void => {
-  if ("x" in node && typeof x === "number") {
-    node.x = x;
-  }
-  if ("y" in node && typeof y === "number") {
-    node.y = y;
-  }
-};
-
-const resizeNodeIfSupported = (node: SceneNode, width: unknown, height: unknown): void => {
-  if (typeof width !== "number" && typeof height !== "number") {
-    return;
-  }
-  if (!("resize" in node) || typeof node.resize !== "function") {
-    throw new Error(`Node does not support resizing: ${node.id}`);
-  }
-  const nextWidth = typeof width === "number" ? width : node.width;
-  const nextHeight = typeof height === "number" ? height : node.height;
-  node.resize(nextWidth, nextHeight);
-};
-
-const appendToParentIfProvided = async (node: SceneNode, parentId: unknown): Promise<void> => {
-  if (typeof parentId !== "string") {
-    return;
-  }
-  const parent = await getParentNodeById(parentId);
-  parent.appendChild(node);
-};
 
 const decodeBase64ToBytes = (base64: string): Uint8Array => {
   try {
@@ -265,19 +81,11 @@ const decodeBase64ToBytes = (base64: string): Uint8Array => {
 
 const EDIT_REQUEST_TYPES: ReadonlySet<string> = new Set<RequestType>([
   "set_node_visibility",
-  "set_text_content",
-  "set_text_properties",
   "set_node_properties",
   "set_node_constraints",
-  "apply_paint_style",
-  "set_solid_fill",
-  "set_gradient_fill",
-  "set_effects",
-  "set_stroke_properties",
   "set_auto_layout",
   "create_page",
   "create_frame",
-  "create_text",
   "create_shape",
   "create_image",
   "create_svg",
@@ -305,17 +113,7 @@ const EDIT_REQUEST_TYPES: ReadonlySet<string> = new Set<RequestType>([
   "apply_manual_keyframe_track",
   "remove_manual_keyframe_track",
   "set_timeline_duration",
-  "create_component_from_node",
-  "combine_as_variants",
 ]);
-
-/**
- * combine_as_variants layout. figma.combineAsVariants leaves every variant at (0,0)
- * inside the new set, so the tool spaces them out; the padding keeps the set's
- * border off the variants.
- */
-const DEFAULT_VARIANT_GAP = 100;
-const VARIANT_SET_PADDING = 20;
 
 /** Read-only geometry, deliberately independent of screenshot export. */
 async function getLayoutTree(rootId: string, maxNodes = 2000) {
@@ -472,93 +270,6 @@ export const handleRequest = async (request: ServerRequest): Promise<PluginRespo
             nodeName: node.name,
             previousReactions,
             reactions: node.reactions,
-          },
-        };
-      }
-      case "get_styles": {
-        if (isFigJam()) {
-          // FigJam has a limited style API — paint/text/effect/grid style
-          // collections may not be available. Return what we can.
-          let paintStyles: PaintStyle[] = [];
-          let textStyles: TextStyle[] = [];
-          let effectStyles: EffectStyle[] = [];
-          try {
-            paintStyles = await figma.getLocalPaintStylesAsync();
-          } catch {
-            // Paint styles may not be available in FigJam
-          }
-          try {
-            textStyles = await figma.getLocalTextStylesAsync();
-          } catch {
-            // Text styles may not be available in FigJam
-          }
-          try {
-            effectStyles = await figma.getLocalEffectStylesAsync();
-          } catch {
-            // Effect styles may not be available in FigJam
-          }
-          return {
-            type: request.type,
-            requestId: request.requestId,
-            data: {
-              paints: paintStyles.map((style) => ({
-                id: style.id,
-                name: style.name,
-                paints: style.paints,
-              })),
-              text: textStyles.map((style) => ({
-                id: style.id,
-                name: style.name,
-                fontSize: style.fontSize,
-                fontName: style.fontName,
-                textDecoration: style.textDecoration,
-                lineHeight: style.lineHeight,
-                letterSpacing: style.letterSpacing,
-              })),
-              effects: effectStyles.map((style) => ({
-                id: style.id,
-                name: style.name,
-                effects: style.effects,
-              })),
-              grids: [],
-            },
-          };
-        }
-
-        const [paintStyles, textStyles, effectStyles, gridStyles] = await Promise.all([
-          figma.getLocalPaintStylesAsync(),
-          figma.getLocalTextStylesAsync(),
-          figma.getLocalEffectStylesAsync(),
-          figma.getLocalGridStylesAsync(),
-        ]);
-        return {
-          type: request.type,
-          requestId: request.requestId,
-          data: {
-            paints: paintStyles.map((style) => ({
-              id: style.id,
-              name: style.name,
-              paints: style.paints,
-            })),
-            text: textStyles.map((style) => ({
-              id: style.id,
-              name: style.name,
-              fontSize: style.fontSize,
-              fontName: style.fontName,
-              textDecoration: style.textDecoration,
-              lineHeight: style.lineHeight,
-              letterSpacing: style.letterSpacing,
-            })),
-            effects: effectStyles.map((style) => ({
-              id: style.id,
-              name: style.name,
-              effects: style.effects,
-            })),
-            grids: gridStyles.map((style) => ({
-              id: style.id,
-              name: style.name,
-              layoutGrids: style.layoutGrids,
-            })),
           },
         };
       }
@@ -729,156 +440,6 @@ export const handleRequest = async (request: ServerRequest): Promise<PluginRespo
           type: request.type,
           requestId: request.requestId,
           data: { results },
-        };
-      }
-      case "set_text_content": {
-        const nodeId = request.nodeIds && request.nodeIds[0];
-        const text = request.params?.text;
-        if (!nodeId) {
-          throw new Error("nodeIds is required for set_text_content");
-        }
-        if (typeof text !== "string") {
-          throw new Error("text is required for set_text_content");
-        }
-
-        const target = await getTextTargetById(nodeId, "set_text_content");
-        await loadFontsForTextNode(target.text);
-
-        const previousCharacters = target.text.characters;
-        target.text.characters = text;
-
-        return {
-          type: request.type,
-          requestId: request.requestId,
-          data: {
-            nodeId: target.node.id,
-            nodeName: target.node.name,
-            previousCharacters,
-            characters: target.text.characters,
-          },
-        };
-      }
-      case "set_text_properties": {
-        const nodeId = request.nodeIds && request.nodeIds[0];
-        if (!nodeId) {
-          throw new Error("nodeIds is required for set_text_properties");
-        }
-
-        const target = await getTextTargetById(nodeId, "set_text_properties");
-        const text = target.text;
-        const params = request.params ?? {};
-        const applied: Record<string, unknown> = {};
-
-        await loadFontsForTextNode(text);
-
-        if (typeof params.fontFamily === "string" || typeof params.fontStyle === "string") {
-          const currentFontName = typeof text.fontName === "symbol" ? null : text.fontName;
-          const nextFamily =
-            typeof params.fontFamily === "string" ? params.fontFamily : currentFontName?.family;
-          const nextStyle =
-            typeof params.fontStyle === "string" ? params.fontStyle : currentFontName?.style;
-
-          if (!nextFamily || !nextStyle) {
-            throw new Error(
-              "fontFamily and fontStyle must resolve to a concrete font for set_text_properties"
-            );
-          }
-
-          text.fontName = await ensureFont(nextFamily, nextStyle);
-          applied.fontName = text.fontName;
-        }
-
-        if (typeof params.fontSize === "number") {
-          text.fontSize = params.fontSize;
-          applied.fontSize = text.fontSize;
-        }
-
-        if (
-          params.textAlignHorizontal !== undefined ||
-          params.textAlignVertical !== undefined ||
-          params.textAutoResize !== undefined
-        ) {
-          if (target.kind !== "text") {
-            throw new Error(
-              "textAlignHorizontal/textAlignVertical/textAutoResize are only supported on TEXT nodes — they do not exist on STICKY/SHAPE_WITH_TEXT text"
-            );
-          }
-          const node = target.node;
-          if (
-            params.textAlignHorizontal === "LEFT" ||
-            params.textAlignHorizontal === "CENTER" ||
-            params.textAlignHorizontal === "RIGHT" ||
-            params.textAlignHorizontal === "JUSTIFIED"
-          ) {
-            node.textAlignHorizontal = params.textAlignHorizontal;
-            applied.textAlignHorizontal = node.textAlignHorizontal;
-          }
-
-          if (
-            params.textAlignVertical === "TOP" ||
-            params.textAlignVertical === "CENTER" ||
-            params.textAlignVertical === "BOTTOM"
-          ) {
-            node.textAlignVertical = params.textAlignVertical;
-            applied.textAlignVertical = node.textAlignVertical;
-          }
-
-          if (
-            params.textAutoResize === "NONE" ||
-            params.textAutoResize === "WIDTH_AND_HEIGHT" ||
-            params.textAutoResize === "HEIGHT" ||
-            params.textAutoResize === "TRUNCATE"
-          ) {
-            node.textAutoResize = params.textAutoResize;
-            applied.textAutoResize = node.textAutoResize;
-          }
-        }
-
-        if (typeof params.lineHeightPx === "number") {
-          text.lineHeight = {
-            unit: "PIXELS",
-            value: params.lineHeightPx,
-          };
-          applied.lineHeight = text.lineHeight;
-        }
-
-        if (typeof params.letterSpacingPx === "number") {
-          text.letterSpacing = {
-            unit: "PIXELS",
-            value: params.letterSpacingPx,
-          };
-          applied.letterSpacing = text.letterSpacing;
-        }
-
-        if (typeof params.fillHex === "string") {
-          const fillOpacity =
-            typeof params.fillOpacity === "number" ? params.fillOpacity : undefined;
-          applyTextFill(text, params.fillHex, fillOpacity);
-          applied.fillHex = params.fillHex;
-          applied.fillOpacity = fillOpacity ?? 1;
-        }
-
-        const node = target.node;
-        if (typeof params.x === "number" || typeof params.y === "number") {
-          positionNode(node, params.x, params.y);
-          applied.x = node.x;
-          applied.y = node.y;
-        }
-
-        resizeNodeIfSupported(node, params.width, params.height);
-        if (typeof params.width === "number" || typeof params.height === "number") {
-          applied.width = node.width;
-          applied.height = node.height;
-        }
-
-        return {
-          type: request.type,
-          requestId: request.requestId,
-          data: {
-            nodeId: node.id,
-            nodeName: node.name,
-            applied,
-          },
         };
       }
       case "set_node_properties": {
@@ -1081,340 +642,6 @@ export const handleRequest = async (request: ServerRequest): Promise<PluginRespo
           data: results.length === 1 ? results[0] : { updatedCount: results.length, results },
         };
       }
-      case "apply_paint_style": {
-        if (figma.editorType !== "figma") {
-          throw new Error("apply_paint_style is only available in Figma Design");
-        }
-
-        const nodeIds = request.nodeIds ?? [];
-        if (nodeIds.length === 0) {
-          throw new Error("nodeIds is required for apply_paint_style");
-        }
-
-        const styleId = request.params?.styleId;
-        if (typeof styleId !== "string" || !styleId.trim()) {
-          throw new Error("styleId is required for apply_paint_style");
-        }
-        const target = request.params?.target ?? "fill";
-        if (target !== "fill" && target !== "stroke") {
-          throw new Error("target must be fill or stroke");
-        }
-
-        const style = await figma.getStyleByIdAsync(styleId);
-        if (!style || style.type !== "PAINT") {
-          throw new Error(`Paint Style not found: ${styleId}`);
-        }
-        const localStyles = await figma.getLocalPaintStylesAsync();
-        if (!localStyles.some((localStyle) => localStyle.id === style.id)) {
-          throw new Error(`Paint Style is not local to this file: ${styleId}`);
-        }
-
-        const applyToNode = async (nodeId: string) => {
-          const node = await getSceneNodeById(nodeId);
-          let previousStyleId: string | "mixed";
-          let linkedStyleId: string | "mixed";
-
-          if (target === "fill") {
-            if (
-              !("setFillStyleIdAsync" in node) ||
-              typeof node.setFillStyleIdAsync !== "function" ||
-              !("fillStyleId" in node)
-            ) {
-              throw new Error(`Node does not support fill styles: ${node.id} (${node.type})`);
-            }
-            previousStyleId = typeof node.fillStyleId === "symbol" ? "mixed" : node.fillStyleId;
-            await node.setFillStyleIdAsync(style.id);
-            linkedStyleId = typeof node.fillStyleId === "symbol" ? "mixed" : node.fillStyleId;
-          } else {
-            if (
-              !("setStrokeStyleIdAsync" in node) ||
-              typeof node.setStrokeStyleIdAsync !== "function" ||
-              !("strokeStyleId" in node)
-            ) {
-              throw new Error(`Node does not support stroke styles: ${node.id} (${node.type})`);
-            }
-            previousStyleId = typeof node.strokeStyleId === "symbol" ? "mixed" : node.strokeStyleId;
-            await node.setStrokeStyleIdAsync(style.id);
-            linkedStyleId = typeof node.strokeStyleId === "symbol" ? "mixed" : node.strokeStyleId;
-          }
-
-          if (linkedStyleId !== style.id) {
-            throw new Error(`Figma did not confirm the ${target} style link on ${node.id}`);
-          }
-          return {
-            nodeId: node.id,
-            nodeName: node.name,
-            target,
-            styleId: style.id,
-            styleName: style.name,
-            previousStyleId,
-            linkedStyleId,
-            verified: true,
-          };
-        };
-
-        if (nodeIds.length === 1) {
-          return {
-            type: request.type,
-            requestId: request.requestId,
-            data: await applyToNode(nodeIds[0]),
-          };
-        }
-
-        // Batch failures are independent, matching other per-item editing tools.
-        const results = [];
-        for (const nodeId of nodeIds) {
-          try {
-            results.push(await applyToNode(nodeId));
-          } catch (error) {
-            results.push({
-              nodeId,
-              error: error instanceof Error ? error.message : String(error),
-            });
-          }
-        }
-        return {
-          type: request.type,
-          requestId: request.requestId,
-          data: {
-            updatedCount: results.filter((result) => "verified" in result).length,
-            failedCount: results.filter((result) => "error" in result).length,
-            results,
-          },
-        };
-      }
-      case "set_solid_fill": {
-        const nodeId = request.nodeIds && request.nodeIds[0];
-        if (!nodeId) {
-          throw new Error("nodeIds is required for set_solid_fill");
-        }
-
-        const node = await getSceneNodeById(nodeId);
-        const params = request.params ?? {};
-
-        if (typeof params.hex !== "string") {
-          throw new Error("hex is required");
-        }
-        const target = params.target === "stroke" ? "stroke" : "fill";
-        const opacity = typeof params.opacity === "number" ? params.opacity : undefined;
-
-        setSolidFill(node, params.hex, opacity, target);
-
-        return {
-          type: request.type,
-          requestId: request.requestId,
-          data: {
-            nodeId: node.id,
-            nodeName: node.name,
-            applied: {
-              target,
-              hex: params.hex,
-              opacity: opacity ?? 1,
-            },
-          },
-        };
-      }
-      case "set_gradient_fill": {
-        const nodeId = request.nodeIds && request.nodeIds[0];
-        if (!nodeId) {
-          throw new Error("nodeIds is required for set_gradient_fill");
-        }
-
-        const node = await getSceneNodeById(nodeId);
-        const params = request.params ?? {};
-
-        const target = params.target === "stroke" ? "stroke" : "fill";
-        if (target === "fill" && !("fills" in node)) {
-          throw new Error(`Node does not support fills: ${node.id}`);
-        }
-        if (target === "stroke" && !("strokes" in node)) {
-          throw new Error(`Node does not support strokes: ${node.id}`);
-        }
-
-        const gradientType =
-          typeof params.gradientType === "string" ? (params.gradientType as string) : "LINEAR";
-        const paintType = `GRADIENT_${gradientType}` as GradientPaintType;
-        if (
-          paintType !== "GRADIENT_LINEAR" &&
-          paintType !== "GRADIENT_RADIAL" &&
-          paintType !== "GRADIENT_ANGULAR" &&
-          paintType !== "GRADIENT_DIAMOND"
-        ) {
-          throw new Error(`Unsupported gradient type: ${gradientType}`);
-        }
-
-        if (!Array.isArray(params.gradientStops) || params.gradientStops.length < 2) {
-          throw new Error("gradientStops must have at least 2 entries");
-        }
-        const stops = params.gradientStops as GradientStopInput[];
-
-        const transform =
-          Array.isArray(params.gradientTransform) && params.gradientTransform.length === 2
-            ? (params.gradientTransform as Transform)
-            : undefined;
-
-        const opacity = typeof params.opacity === "number" ? params.opacity : undefined;
-
-        const paint = buildGradientPaint(paintType, stops, transform, opacity);
-
-        if (target === "fill") {
-          (node as GeometryMixin & { fills: ReadonlyArray<Paint> }).fills = [paint];
-        } else {
-          (node as GeometryMixin & { strokes: ReadonlyArray<Paint> }).strokes = [paint];
-        }
-
-        return {
-          type: request.type,
-          requestId: request.requestId,
-          data: {
-            nodeId: node.id,
-            nodeName: node.name,
-            applied: {
-              target,
-              gradientType: paintType,
-              stops: paint.gradientStops.length,
-            },
-          },
-        };
-      }
-      case "set_effects": {
-        const nodeId = request.nodeIds && request.nodeIds[0];
-        if (!nodeId) {
-          throw new Error("nodeIds is required for set_effects");
-        }
-
-        const node = await getSceneNodeById(nodeId);
-        if (!("effects" in node)) {
-          throw new Error(`Node does not support effects: ${node.id}`);
-        }
-
-        const params = request.params ?? {};
-        if (!Array.isArray(params.effects)) {
-          throw new Error("effects must be an array (pass [] to clear)");
-        }
-
-        const built = (params.effects as Array<Record<string, unknown>>).map((raw, i): Effect => {
-          const type = raw.type;
-          if (type === "DROP_SHADOW" || type === "INNER_SHADOW") {
-            if (typeof raw.color !== "string") {
-              throw new Error(`effects[${i}].color must be a hex string`);
-            }
-            const offset = raw.offset as { x?: unknown; y?: unknown } | undefined;
-            if (!offset || typeof offset.x !== "number" || typeof offset.y !== "number") {
-              throw new Error(`effects[${i}].offset must be {x,y} numbers`);
-            }
-            if (typeof raw.radius !== "number") {
-              throw new Error(`effects[${i}].radius must be a number`);
-            }
-            const rgb = parseHexColor(raw.color);
-            const alpha = typeof raw.opacity === "number" ? raw.opacity : 1;
-            return {
-              type,
-              color: { r: rgb.r, g: rgb.g, b: rgb.b, a: alpha },
-              offset: { x: offset.x, y: offset.y },
-              radius: raw.radius,
-              spread: typeof raw.spread === "number" ? raw.spread : 0,
-              visible: raw.visible === undefined ? true : Boolean(raw.visible),
-              blendMode:
-                typeof raw.blendMode === "string" ? (raw.blendMode as BlendMode) : "NORMAL",
-            };
-          }
-          if (type === "LAYER_BLUR" || type === "BACKGROUND_BLUR") {
-            if (typeof raw.radius !== "number") {
-              throw new Error(`effects[${i}].radius must be a number`);
-            }
-            return {
-              type,
-              radius: raw.radius,
-              visible: raw.visible === undefined ? true : Boolean(raw.visible),
-            } as Effect;
-          }
-          throw new Error(`Unsupported effect type at effects[${i}]: ${String(type)}`);
-        });
-
-        (node as BlendMixin & { effects: ReadonlyArray<Effect> }).effects = built;
-
-        return {
-          type: request.type,
-          requestId: request.requestId,
-          data: {
-            nodeId: node.id,
-            nodeName: node.name,
-            applied: { count: built.length },
-          },
-        };
-      }
-      case "set_stroke_properties": {
-        const nodeId = request.nodeIds && request.nodeIds[0];
-        if (!nodeId) {
-          throw new Error("nodeIds is required for set_stroke_properties");
-        }
-
-        const node = await getSceneNodeById(nodeId);
-        const params = request.params ?? {};
-        const applied: Record<string, unknown> = {};
-
-        if (typeof params.strokeWeight === "number") {
-          if (!("strokeWeight" in node)) {
-            throw new Error(`Node does not support strokeWeight: ${node.id}`);
-          }
-          (node as MinimalStrokesMixin).strokeWeight = params.strokeWeight;
-          applied.strokeWeight = params.strokeWeight;
-        }
-
-        if (
-          params.strokeAlign === "INSIDE" ||
-          params.strokeAlign === "OUTSIDE" ||
-          params.strokeAlign === "CENTER"
-        ) {
-          if (!("strokeAlign" in node)) {
-            throw new Error(`Node does not support strokeAlign: ${node.id}`);
-          }
-          (node as MinimalStrokesMixin).strokeAlign = params.strokeAlign;
-          applied.strokeAlign = params.strokeAlign;
-        }
-
-        if (Array.isArray(params.dashPattern)) {
-          if (!("dashPattern" in node)) {
-            throw new Error(`Node does not support dashPattern: ${node.id}`);
-          }
-          const pattern = (params.dashPattern as unknown[]).map((n, i) => {
-            if (typeof n !== "number" || n < 0) {
-              throw new Error(`dashPattern[${i}] must be a non-negative number`);
-            }
-            return n;
-          });
-          (node as MinimalStrokesMixin).dashPattern = pattern;
-          applied.dashPattern = pattern;
-        }
-
-        if (typeof params.strokeCap === "string") {
-          if (!("strokeCap" in node)) {
-            throw new Error(`Node does not support strokeCap: ${node.id}`);
-          }
-          (node as SceneNode & { strokeCap: StrokeCap }).strokeCap = params.strokeCap as StrokeCap;
-          applied.strokeCap = params.strokeCap;
-        }
-
-        if (typeof params.strokeJoin === "string") {
-          if (!("strokeJoin" in node)) {
-            throw new Error(`Node does not support strokeJoin: ${node.id}`);
-          }
-          (node as SceneNode & { strokeJoin: StrokeJoin }).strokeJoin =
-            params.strokeJoin as StrokeJoin;
-          applied.strokeJoin = params.strokeJoin;
-        }
-
-        return {
-          type: request.type,
-          requestId: request.requestId,
-          data: {
-            nodeId: node.id,
-            nodeName: node.name,
-            applied,
-          },
-        };
-      }
       case "set_auto_layout": {
         if (isFigJam()) {
           throw new Error("set_auto_layout is not available in FigJam");
@@ -1555,7 +782,7 @@ export const handleRequest = async (request: ServerRequest): Promise<PluginRespo
         if (typeof params.fillHex === "string") {
           const fillOpacity =
             typeof params.fillOpacity === "number" ? params.fillOpacity : undefined;
-          setSolidFill(frame, params.fillHex, fillOpacity);
+          applySolidPaint(frame, params.fillHex, fillOpacity);
         }
 
         await appendToParentIfProvided(frame, params.parentId);
@@ -1590,7 +817,7 @@ export const handleRequest = async (request: ServerRequest): Promise<PluginRespo
         if (typeof params.fillHex === "string") {
           const fillOpacity =
             typeof params.fillOpacity === "number" ? params.fillOpacity : undefined;
-          setSolidFill(section, params.fillHex, fillOpacity);
+          applySolidPaint(section, params.fillHex, fillOpacity);
         }
 
         if (typeof params.sectionContentsHidden === "boolean") {
@@ -1618,66 +845,6 @@ export const handleRequest = async (request: ServerRequest): Promise<PluginRespo
             y: section.y,
             width: section.width,
             height: section.height,
-          },
-        };
-      }
-      case "create_text": {
-        const params = request.params ?? {};
-        const text = figma.createText();
-
-        const fontFamily = typeof params.fontFamily === "string" ? params.fontFamily : "Inter";
-        const fontStyle = typeof params.fontStyle === "string" ? params.fontStyle : "Regular";
-        text.fontName = await ensureFont(fontFamily, fontStyle);
-
-        if (typeof params.name === "string") {
-          text.name = params.name;
-        }
-        if (typeof params.characters === "string") {
-          text.characters = params.characters;
-        }
-        if (typeof params.fontSize === "number") {
-          text.fontSize = params.fontSize;
-        }
-        if (typeof params.fillHex === "string") {
-          const fillOpacity =
-            typeof params.fillOpacity === "number" ? params.fillOpacity : undefined;
-          applyTextFill(text, params.fillHex, fillOpacity);
-        }
-
-        if (
-          params.textAlignHorizontal === "LEFT" ||
-          params.textAlignHorizontal === "CENTER" ||
-          params.textAlignHorizontal === "RIGHT" ||
-          params.textAlignHorizontal === "JUSTIFIED"
-        ) {
-          text.textAlignHorizontal = params.textAlignHorizontal;
-        }
-
-        if (
-          params.textAutoResize === "NONE" ||
-          params.textAutoResize === "WIDTH_AND_HEIGHT" ||
-          params.textAutoResize === "HEIGHT" ||
-          params.textAutoResize === "TRUNCATE"
-        ) {
-          text.textAutoResize = params.textAutoResize;
-        }
-
-        resizeNodeIfSupported(text, params.width, params.height);
-        await appendToParentIfProvided(text, params.parentId);
-        positionNode(text, params.x, params.y);
-
-        return {
-          type: request.type,
-          requestId: request.requestId,
-          data: {
-            nodeId: text.id,
-            nodeName: text.name,
-            parentId: text.parent?.id,
-            characters: text.characters,
-            x: text.x,
-            y: text.y,
-            width: text.width,
-            height: text.height,
           },
         };
       }
@@ -1711,7 +878,7 @@ export const handleRequest = async (request: ServerRequest): Promise<PluginRespo
         if (typeof params.fillHex === "string") {
           const fillOpacity =
             typeof params.fillOpacity === "number" ? params.fillOpacity : undefined;
-          setSolidFill(node, params.fillHex, fillOpacity);
+          applySolidPaint(node, params.fillHex, fillOpacity);
         }
 
         if (shapeType === "LINE" && typeof params.strokeHex !== "string") {
@@ -1729,7 +896,7 @@ export const handleRequest = async (request: ServerRequest): Promise<PluginRespo
           }
           const strokeOpacity =
             typeof params.strokeOpacity === "number" ? params.strokeOpacity : undefined;
-          setSolidFill(node, params.strokeHex, strokeOpacity, "stroke");
+          applySolidPaint(node, params.strokeHex, strokeOpacity, "stroke");
         }
 
         if ("strokeWeight" in node && typeof params.strokeWeight === "number") {
@@ -1940,13 +1107,13 @@ export const handleRequest = async (request: ServerRequest): Promise<PluginRespo
         if (typeof params.fillHex === "string") {
           const fillOpacity =
             typeof params.fillOpacity === "number" ? params.fillOpacity : undefined;
-          setSolidFill(shape, params.fillHex, fillOpacity);
+          applySolidPaint(shape, params.fillHex, fillOpacity);
         }
 
         if (typeof params.strokeHex === "string") {
           const strokeOpacity =
             typeof params.strokeOpacity === "number" ? params.strokeOpacity : undefined;
-          setSolidFill(shape, params.strokeHex, strokeOpacity, "stroke");
+          applySolidPaint(shape, params.strokeHex, strokeOpacity, "stroke");
         }
         if (typeof params.strokeWeight === "number") {
           shape.strokeWeight = params.strokeWeight;
@@ -1955,7 +1122,7 @@ export const handleRequest = async (request: ServerRequest): Promise<PluginRespo
         if (typeof params.textFillHex === "string") {
           const textFillOpacity =
             typeof params.textFillOpacity === "number" ? params.textFillOpacity : undefined;
-          applyTextFill(shape.text, params.textFillHex, textFillOpacity);
+          shape.text.fills = [solidPaint(params.textFillHex, textFillOpacity)];
         }
 
         if (typeof params.characters === "string") {
@@ -2065,7 +1232,7 @@ export const handleRequest = async (request: ServerRequest): Promise<PluginRespo
             connector.strokeWeight = params.strokeWeight;
           }
           if (typeof params.strokeHex === "string") {
-            setSolidFill(connector, params.strokeHex, undefined, "stroke");
+            applySolidPaint(connector, params.strokeHex, undefined, "stroke");
           }
 
           await appendToParentIfProvided(connector, params.parentId);
@@ -2494,145 +1661,6 @@ export const handleRequest = async (request: ServerRequest): Promise<PluginRespo
           data: {
             parentId,
             orphanIds: orphans.map((o) => o.id),
-          },
-        };
-      }
-      case "create_component_from_node": {
-        if (figma.editorType !== "figma") {
-          throw new Error("create_component_from_node is only available in Figma Design");
-        }
-        const nodeId = request.nodeIds?.[0];
-        if (!nodeId) {
-          throw new Error("nodeIds is required for create_component_from_node");
-        }
-
-        const node = await getSceneNodeById(nodeId);
-        // Restrictions documented on figma.createComponentFromNode, which otherwise
-        // fails with a generic "Cannot create component from node".
-        if (node.type === "COMPONENT" || node.type === "COMPONENT_SET") {
-          throw new Error(`create_component_from_node: ${nodeId} is already a ${node.type}`);
-        }
-        for (let ancestor = node.parent; ancestor; ancestor = ancestor.parent) {
-          if (
-            ancestor.type === "COMPONENT" ||
-            ancestor.type === "COMPONENT_SET" ||
-            ancestor.type === "INSTANCE"
-          ) {
-            throw new Error(
-              `create_component_from_node: ${nodeId} is inside a ${ancestor.type} (${ancestor.id}); move it out first`
-            );
-          }
-        }
-
-        const previousType = node.type;
-        const component = figma.createComponentFromNode(node);
-        const name = request.params?.name;
-        if (typeof name === "string") {
-          component.name = name;
-        }
-
-        return {
-          type: request.type,
-          requestId: request.requestId,
-          data: {
-            previousNodeId: nodeId,
-            previousType,
-            nodeId: component.id,
-            nodeName: component.name,
-            parentId: component.parent?.id,
-            x: component.x,
-            y: component.y,
-            width: component.width,
-            height: component.height,
-          },
-        };
-      }
-      case "combine_as_variants": {
-        if (figma.editorType !== "figma") {
-          throw new Error("combine_as_variants is only available in Figma Design");
-        }
-        const nodeIds = request.nodeIds ?? [];
-        if (nodeIds.length < 2) {
-          throw new Error("combine_as_variants requires at least 2 nodeIds");
-        }
-
-        const nodes = await Promise.all(nodeIds.map((id) => getSceneNodeById(id)));
-        const components = nodes.filter((node): node is ComponentNode => node.type === "COMPONENT");
-        if (components.length !== nodes.length) {
-          const invalid = nodes
-            .filter((node) => node.type !== "COMPONENT")
-            .map((node) => `${node.id} (${node.type})`);
-          throw new Error(
-            `combine_as_variants requires COMPONENT nodes, got ${invalid.join(", ")}. Convert them with create_component_from_node first.`
-          );
-        }
-        const alreadyInSet = components.filter(
-          (component) => component.parent?.type === "COMPONENT_SET"
-        );
-        if (alreadyInSet.length > 0) {
-          throw new Error(
-            `combine_as_variants: ${alreadyInSet.map((component) => component.id).join(", ")} already belong to a Component Set`
-          );
-        }
-
-        const parentId = request.params?.parentId;
-        const parent =
-          typeof parentId === "string"
-            ? await getParentNodeById(parentId)
-            : (components[0].parent ?? figma.currentPage);
-        const set = figma.combineAsVariants(components, parent);
-        const name = request.params?.name;
-        if (typeof name === "string") {
-          set.name = name;
-        }
-
-        const layout = request.params?.layout === "COLUMN" ? "COLUMN" : "ROW";
-        const requestedGap = request.params?.gap;
-        const gap =
-          typeof requestedGap === "number" && requestedGap >= 0
-            ? requestedGap
-            : DEFAULT_VARIANT_GAP;
-        let offset = VARIANT_SET_PADDING;
-        let crossSize = 0;
-        for (const variant of set.children) {
-          if (layout === "ROW") {
-            variant.x = offset;
-            variant.y = VARIANT_SET_PADDING;
-            offset += variant.width + gap;
-            crossSize = Math.max(crossSize, variant.height);
-          } else {
-            variant.x = VARIANT_SET_PADDING;
-            variant.y = offset;
-            offset += variant.height + gap;
-            crossSize = Math.max(crossSize, variant.width);
-          }
-        }
-        const mainSize = offset - gap + VARIANT_SET_PADDING;
-        crossSize += VARIANT_SET_PADDING * 2;
-        set.resizeWithoutConstraints(
-          layout === "ROW" ? mainSize : crossSize,
-          layout === "ROW" ? crossSize : mainSize
-        );
-
-        return {
-          type: request.type,
-          requestId: request.requestId,
-          data: {
-            componentSetId: set.id,
-            nodeName: set.name,
-            parentId: set.parent?.id,
-            layout,
-            gap,
-            variants: set.children.map((variant) => ({
-              nodeId: variant.id,
-              nodeName: variant.name,
-              x: variant.x,
-              y: variant.y,
-            })),
-            x: set.x,
-            y: set.y,
-            width: set.width,
-            height: set.height,
           },
         };
       }
