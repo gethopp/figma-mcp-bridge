@@ -7,6 +7,16 @@ import { getDesignContext, getDocument, getNode } from "./document/inspect";
 import { getLayoutTree } from "./document/layoutTree";
 import { createPage, getMetadata } from "./document/pages";
 import { getScreenshot } from "./document/screenshot";
+import { createConnector } from "./figjam/connectors";
+import { createShapeWithText } from "./figjam/shapesWithText";
+import { createSticky } from "./figjam/stickies";
+import { importHtmlLayers } from "./imports/htmlLayers";
+import { createImage } from "./imports/image";
+import { createSvg } from "./imports/svg";
+import { applyAnimationStyle, removeAnimationStyle } from "./motion/animationStyles";
+import { getMotionStyles, getNodeMotion } from "./motion/inspect";
+import { applyManualKeyframeTrack, removeManualKeyframeTrack } from "./motion/keyframes";
+import { setTimelineDuration } from "./motion/timelines";
 import { getPrototypeConnections, tracePrototypeFlow } from "./prototype/connections";
 import { setReactions } from "./prototype/reactions";
 import {
@@ -25,6 +35,7 @@ import { duplicateNodes, duplicateWithOffset } from "./nodes/duplicate";
 import { groupNodes, reparentNodes, ungroupNode } from "./nodes/hierarchy";
 import { setNodeProperties, setNodeVisibility } from "./nodes/properties";
 import { createShape } from "./nodes/shapes";
+import { runScript } from "./runScript";
 import { getSelection, setSelection } from "./session/selection";
 import { scrollAndZoomIntoView } from "./session/viewport";
 import { applyPaintStyle } from "./styles/applyPaintStyle";
@@ -115,6 +126,28 @@ export const registry = {
   get_selection: { access: "read", run: getSelection },
   set_selection: { access: "session", run: setSelection },
   scroll_and_zoom_into_view: { access: "session", run: scrollAndZoomIntoView },
+
+  // figjam
+  create_sticky: { access: "write", run: createSticky },
+  create_shape_with_text: { access: "write", run: createShapeWithText },
+  create_connector: { access: "write", run: createConnector },
+
+  // motion
+  get_motion_styles: { access: "read", run: getMotionStyles },
+  get_node_motion: { access: "read", run: getNodeMotion },
+  apply_animation_style: { access: "write", run: applyAnimationStyle },
+  remove_animation_style: { access: "write", run: removeAnimationStyle },
+  apply_manual_keyframe_track: { access: "write", run: applyManualKeyframeTrack },
+  remove_manual_keyframe_track: { access: "write", run: removeManualKeyframeTrack },
+  set_timeline_duration: { access: "write", run: setTimelineDuration },
+
+  // imports
+  create_image: { access: "write", run: createImage },
+  create_svg: { access: "write", run: createSvg },
+  import_html_layers: { access: "write", run: importHtmlLayers },
+
+  // scripting
+  run_script: { access: "write", run: runScript },
 } satisfies Record<string, Operation>;
 
 export type RequestType = keyof typeof registry;
