@@ -61,16 +61,14 @@ const pluginTools = Object.keys(toolInputSchemas)
 const expectedAccess = (name: string): Access =>
   WRITE_TOOLS.has(name) ? "write" : SESSION_TOOLS.has(name) ? "session" : "read";
 
-test("the server exposes 58 plugin tools, 43 of them writes", () => {
-  expect(pluginTools).toHaveLength(58);
-  expect(pluginTools.filter((name) => expectedAccess(name) === "write")).toHaveLength(43);
-  expect([...WRITE_TOOLS, ...SESSION_TOOLS].every((name) => pluginTools.includes(name))).toBe(true);
+test("the write and session lists only name server tools", () => {
+  expect([...WRITE_TOOLS, ...SESSION_TOOLS].filter((name) => !pluginTools.includes(name))).toEqual(
+    []
+  );
 });
 
-test("every registered operation is a server tool", () => {
-  for (const name of Object.keys(registry)) {
-    expect(pluginTools).toContain(name);
-  }
+test("registers exactly the plugin tools the server exposes", () => {
+  expect(Object.keys(registry).sort()).toEqual(pluginTools);
 });
 
 test("operations keep their access classification", () => {

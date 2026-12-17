@@ -1,51 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { dispatch } from "./dispatch";
+import { registry } from "./registry";
 
-const WRITE_REQUEST_TYPES = [
-  "set_node_visibility",
-  "set_text_content",
-  "set_text_properties",
-  "set_node_properties",
-  "set_node_constraints",
-  "apply_paint_style",
-  "set_solid_fill",
-  "set_gradient_fill",
-  "set_effects",
-  "set_stroke_properties",
-  "set_auto_layout",
-  "create_page",
-  "create_frame",
-  "create_text",
-  "create_shape",
-  "create_image",
-  "create_svg",
-  "create_sticky",
-  "create_connector",
-  "create_section",
-  "create_shape_with_text",
-  "import_html_layers",
-  "duplicate_nodes",
-  "duplicate_with_offset",
-  "fit_to_content",
-  "distribute_horizontally",
-  "distribute_vertically",
-  "align_to_grid",
-  "place_below",
-  "place_right_of",
-  "reparent_nodes",
-  "group_nodes",
-  "ungroup_node",
-  "delete_nodes",
-  "run_script",
-  "set_reactions",
-  "apply_animation_style",
-  "remove_animation_style",
-  "apply_manual_keyframe_track",
-  "remove_manual_keyframe_track",
-  "set_timeline_duration",
-  "create_component_from_node",
-  "combine_as_variants",
-];
+const writeOperations = Object.entries(registry)
+  .filter(([, operation]) => operation.access === "write")
+  .map(([name]) => name);
 
 const page = { id: "0:1", name: "Page 1", selection: [] as unknown[] };
 const frame = { id: "1:2", name: "Card", type: "FRAME" };
@@ -79,10 +38,17 @@ describe("request dispatch", () => {
     });
   });
 
-  test("blocks all 43 document writes in Dev Mode before running them", async () => {
+  test("does not treat inherited object keys as operations", async () => {
+    installFigma("figma");
+    expect(await dispatch({ type: "toString", requestId: "r0" })).toMatchObject({
+      error: "Unknown request type: toString",
+    });
+  });
+
+  test("blocks every document write in Dev Mode before running it", async () => {
     installFigma("dev");
-    expect(WRITE_REQUEST_TYPES).toHaveLength(43);
-    for (const type of WRITE_REQUEST_TYPES) {
+    expect(writeOperations.length).toBeGreaterThan(0);
+    for (const type of writeOperations) {
       expect(await dispatch({ type, requestId: type })).toEqual({
         type,
         requestId: type,
