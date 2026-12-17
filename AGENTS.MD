@@ -18,17 +18,18 @@ server/src/           # MCP server: tool registration (tools.ts), zod schemas (s
 
 ## Hard rules
 
-### 1. Do not add tests, test runners, or test scripts
+### 1. Plugin tests live beside the code; add no other test setup
 
-The repo has no committed test suite. Don't add one as part of a feature PR. That means:
+Plugin sandbox code under `plugin/src/main/` has colocated unit tests that use Bun's built-in runner, for example `appearance/colors.ts` and `appearance/colors.test.ts`. That means:
 
-- no `tests/` folders, `*.test.ts`, `*.test.mjs`, or `*.spec.*` files;
-- no new `test` script in any `package.json`;
-- no changes to the root `check` script to run tests.
+- write plugin tests as `*.test.ts` files next to the module they cover, importing from `bun:test`;
+- no `tests/` folders, `*.spec.*` or `*.test.mjs` files, and no other test runners or test libraries;
+- no `test` script in any `package.json`, and no changes to the root `check` script to run tests;
+- production code must never import a test file or a `bun:*` module.
+
+The server has no test suite. If you think it needs one, open an issue to discuss it first.
 
 Smoke-test scripts are fine locally. Delete them before committing, and put what you verified in the PR description (see [Verifying your change](#verifying-your-change)).
-
-If you think the project needs a real test suite, open an issue to discuss it first.
 
 ### 2. Do not touch `package.json` or lock files unless the change truly needs it
 
@@ -83,6 +84,13 @@ Run the full check from the repo root before opening or updating a PR. It builds
 
 ```bash
 bun run check
+```
+
+If you touched the plugin, also run its unit tests and type-check them from `plugin/` (`bun run check` excludes test files):
+
+```bash
+bun test ./src/main
+bun run tsc -p tsconfig.test.json
 ```
 
 Then test the change for real in the **Figma desktop app**: build the plugin, import `plugin/manifest.json`, point your AI tool at your local `server/dist/index.js` (see the README's Local development section), and call the tool. Cover the editors the tool claims to support (Design, FigJam, Dev Mode) and at least one failure case.
