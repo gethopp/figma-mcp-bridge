@@ -1,12 +1,6 @@
 import { addLayersToFrame } from "../html-figma/figma";
-import { getPrototypeConnections, tracePrototypeFlow } from "./prototype";
 import type { PluginResponse, ServerRequest } from "../shared/protocol";
-import {
-  isFigJam,
-  requireFigJamApi,
-  requirePrototypes,
-  requireWritableEditor,
-} from "./figma/editor";
+import { isFigJam, requireFigJamApi, requireWritableEditor } from "./figma/editor";
 import { getParentNodeById, getSceneNodeById, supportsChildren } from "./figma/lookup";
 import { appendToParentIfProvided, positionNode, resizeNodeIfSupported } from "./figma/placement";
 import { applySolidPaint } from "./appearance/fills";
@@ -14,9 +8,6 @@ import { solidPaint } from "./appearance/paints";
 import { ensureFont } from "./text/fonts";
 
 type RequestType =
-  | "get_prototype_connections"
-  | "trace_prototype_flow"
-  | "set_reactions"
   | "set_node_visibility"
   | "set_node_properties"
   | "set_node_constraints"
@@ -94,7 +85,6 @@ const EDIT_REQUEST_TYPES: ReadonlySet<string> = new Set<RequestType>([
   "ungroup_node",
   "delete_nodes",
   "run_script",
-  "set_reactions",
   "apply_animation_style",
   "remove_animation_style",
   "apply_manual_keyframe_track",
@@ -108,64 +98,6 @@ export const handleRequest = async (request: ServerRequest): Promise<PluginRespo
       requireWritableEditor(request.type);
     }
     switch (request.type) {
-      case "get_prototype_connections": {
-        requirePrototypes(request.type);
-        const nodeId = request.nodeIds?.[0];
-        const root = nodeId ? await figma.getNodeByIdAsync(nodeId) : figma.currentPage;
-        if (!root || root.type === "DOCUMENT") {
-          throw new Error(`Node not found: ${nodeId}`);
-        }
-        return {
-          type: request.type,
-          requestId: request.requestId,
-          data: await getPrototypeConnections(root, request.params),
-        };
-      }
-      case "trace_prototype_flow": {
-        requirePrototypes(request.type);
-        const nodeId = request.nodeIds?.[0];
-        if (!nodeId) {
-          throw new Error("nodeId is required for trace_prototype_flow");
-        }
-        return {
-          type: request.type,
-          requestId: request.requestId,
-          data: await tracePrototypeFlow(await getSceneNodeById(nodeId), request.params),
-        };
-      }
-      case "set_reactions": {
-        requirePrototypes(request.type);
-        const nodeId = request.nodeIds?.[0];
-        if (!nodeId) {
-          throw new Error("nodeIds is required for set_reactions");
-        }
-        const reactions = request.params?.reactions;
-        if (!Array.isArray(reactions)) {
-          throw new Error("reactions (array) is required for set_reactions");
-        }
-
-        const node = await getSceneNodeById(nodeId);
-        if (!("setReactionsAsync" in node)) {
-          throw new Error(
-            `set_reactions: node does not support reactions: ${node.id} (${node.type})`
-          );
-        }
-        const previousReactions = node.reactions;
-        // With documentAccess "dynamic-page" the `reactions` property is read-only;
-        // setReactionsAsync is the supported way to write it.
-        await node.setReactionsAsync(reactions);
-
-        return {
-          type: request.type,
-          requestId: request.requestId,
-          data: {
-            nodeId: node.id,
-            nodeName: node.name,
-            previousReactions,
-            reactions: node.reactions,
-          },
-        };
-      }
       case "set_node_visibility": {
         const rawItems = request.params?.items;
         if (!Array.isArray(rawItems) || rawItems.length === 0) {

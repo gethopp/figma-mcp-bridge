@@ -7,6 +7,8 @@ import { getDesignContext, getDocument, getNode } from "./document/inspect";
 import { getLayoutTree } from "./document/layoutTree";
 import { createPage, getMetadata } from "./document/pages";
 import { getScreenshot } from "./document/screenshot";
+import { getPrototypeConnections, tracePrototypeFlow } from "./prototype/connections";
+import { setReactions } from "./prototype/reactions";
 import { getSelection, setSelection } from "./session/selection";
 import { scrollAndZoomIntoView } from "./session/viewport";
 import { applyPaintStyle } from "./styles/applyPaintStyle";
@@ -64,6 +66,11 @@ export const registry = {
   // components
   create_component_from_node: { access: "write", run: createComponentFromNode },
   combine_as_variants: { access: "write", run: combineAsVariants },
+
+  // prototype
+  get_prototype_connections: { access: "read", run: getPrototypeConnections },
+  trace_prototype_flow: { access: "read", run: tracePrototypeFlow },
+  set_reactions: { access: "write", run: setReactions },
 
   // session
   get_selection: { access: "read", run: getSelection },

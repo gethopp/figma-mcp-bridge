@@ -1,5 +1,5 @@
 import { requirePrototypes } from "../figma/editor";
-import { scanPrototype } from "../prototype";
+import { scanPrototype } from "../prototype/reader";
 import type { OperationInput } from "../registry";
 import { serializeNode, serializeWithDepth } from "./serializeNode";
 
