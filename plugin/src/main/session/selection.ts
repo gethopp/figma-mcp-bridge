@@ -1,0 +1,18 @@
+import { serializeNode } from "../document/serializeNode";
+import { getSceneNodeById } from "../figma/lookup";
+import type { OperationInput } from "../registry";
+
+export const getSelection = () => figma.currentPage.selection.map((node) => serializeNode(node));
+
+export const setSelection = async ({ nodeIds }: OperationInput) => {
+  const nodes: SceneNode[] = [];
+  for (const id of nodeIds) {
+    nodes.push(await getSceneNodeById(id));
+  }
+  figma.currentPage.selection = nodes;
+
+  return {
+    selectedCount: nodes.length,
+    selectedIds: nodes.map((n) => n.id),
+  };
+};

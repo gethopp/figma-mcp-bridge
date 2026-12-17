@@ -3,6 +3,12 @@ import { setGradientFill, setSolidFill } from "./appearance/fills";
 import { setStrokeProperties } from "./appearance/strokes";
 import { createComponentFromNode } from "./components/fromNode";
 import { combineAsVariants } from "./components/variants";
+import { getDesignContext, getDocument, getNode } from "./document/inspect";
+import { getLayoutTree } from "./document/layoutTree";
+import { createPage, getMetadata } from "./document/pages";
+import { getScreenshot } from "./document/screenshot";
+import { getSelection, setSelection } from "./session/selection";
+import { scrollAndZoomIntoView } from "./session/viewport";
 import { applyPaintStyle } from "./styles/applyPaintStyle";
 import { getStyles } from "./styles/localStyles";
 import { setTextContent } from "./text/content";
@@ -28,6 +34,15 @@ export type Operation = {
 };
 
 export const registry = {
+  // document
+  get_document: { access: "read", run: getDocument },
+  get_node: { access: "read", run: getNode },
+  get_design_context: { access: "read", run: getDesignContext },
+  get_layout_tree: { access: "read", run: getLayoutTree },
+  get_screenshot: { access: "read", run: getScreenshot },
+  get_metadata: { access: "read", run: getMetadata },
+  create_page: { access: "write", run: createPage },
+
   // appearance
   set_solid_fill: { access: "write", run: setSolidFill },
   set_gradient_fill: { access: "write", run: setGradientFill },
@@ -49,6 +64,11 @@ export const registry = {
   // components
   create_component_from_node: { access: "write", run: createComponentFromNode },
   combine_as_variants: { access: "write", run: combineAsVariants },
+
+  // session
+  get_selection: { access: "read", run: getSelection },
+  set_selection: { access: "session", run: setSelection },
+  scroll_and_zoom_into_view: { access: "session", run: scrollAndZoomIntoView },
 } satisfies Record<string, Operation>;
 
 export type RequestType = keyof typeof registry;

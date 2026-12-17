@@ -1,7 +1,7 @@
-import { serializeEffects } from "./appearance/effects";
-import type { SerializedEffect } from "./appearance/effects";
-import { serializePaints } from "./appearance/paints";
-import type { SerializedPaint } from "./appearance/paints";
+import { serializeEffects } from "../appearance/effects";
+import type { SerializedEffect } from "../appearance/effects";
+import { serializePaints } from "../appearance/paints";
+import type { SerializedPaint } from "../appearance/paints";
 
 // --- Serialized auto-layout ---
 type SerializedAutoLayout = {
@@ -50,7 +50,7 @@ type SerializedBounds = {
   height: number;
 };
 
-type SerializedNode = {
+export type SerializedNode = {
   id: string;
   name: string;
   type: string;
@@ -273,4 +273,41 @@ export const serializeNode = (node: SerializableNode): SerializedNode => {
   }
 
   return base;
+};
+
+/**
+ * Like `serializeNode`, but stops `maxDepth` levels below `node`, reporting how
+ * many visible children were left out.
+ */
+export const serializeWithDepth = async (
+  node: SerializableNode,
+  maxDepth: number,
+  currentDepth = 0
+): Promise<SerializedNode> => {
+  const serialized = serializeNode(node);
+  if (currentDepth >= maxDepth && serialized.children) {
+    return {
+      ...serialized,
+      children: undefined,
+      childCount: "children" in node ? node.children.filter((c) => c.visible !== false).length : 0,
+    };
+  }
+  if (serialized.children) {
+    const childNodes = await Promise.all(
+      serialized.children.map((child) => figma.getNodeByIdAsync(child.id))
+    );
+    const serializedChildren = await Promise.all(
+      childNodes
+        .filter(
+          (n): n is SceneNode =>
+            n !== null && n.type !== "DOCUMENT" && "visible" in n && n.visible !== false
+        )
+        .map((n) => serializeWithDepth(n, maxDepth, currentDepth + 1))
+    );
+    return {
+      ...serialized,
+      children: serializedChildren,
+    };
+  }
+  return serialized;
 };

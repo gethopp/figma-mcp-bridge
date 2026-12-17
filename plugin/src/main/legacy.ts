@@ -1,7 +1,5 @@
-import { serializeNode } from "./serializer";
-import type { SerializableNode } from "./serializer";
 import { addLayersToFrame } from "../html-figma/figma";
-import { getPrototypeConnections, scanPrototype, tracePrototypeFlow } from "./prototype";
+import { getPrototypeConnections, tracePrototypeFlow } from "./prototype";
 import type { PluginResponse, ServerRequest } from "../shared/protocol";
 import {
   isFigJam,
@@ -16,21 +14,13 @@ import { solidPaint } from "./appearance/paints";
 import { ensureFont } from "./text/fonts";
 
 type RequestType =
-  | "get_document"
-  | "get_selection"
-  | "get_node"
   | "get_prototype_connections"
   | "trace_prototype_flow"
   | "set_reactions"
-  | "get_layout_tree"
-  | "get_metadata"
-  | "get_design_context"
-  | "get_screenshot"
   | "set_node_visibility"
   | "set_node_properties"
   | "set_node_constraints"
   | "set_auto_layout"
-  | "create_page"
   | "create_frame"
   | "create_shape"
   | "create_image"
@@ -51,8 +41,6 @@ type RequestType =
   | "reparent_nodes"
   | "group_nodes"
   | "ungroup_node"
-  | "set_selection"
-  | "scroll_and_zoom_into_view"
   | "delete_nodes"
   | "run_script"
   | "get_motion_styles"
@@ -84,7 +72,6 @@ const EDIT_REQUEST_TYPES: ReadonlySet<string> = new Set<RequestType>([
   "set_node_properties",
   "set_node_constraints",
   "set_auto_layout",
-  "create_page",
   "create_frame",
   "create_shape",
   "create_image",
@@ -115,106 +102,12 @@ const EDIT_REQUEST_TYPES: ReadonlySet<string> = new Set<RequestType>([
   "set_timeline_duration",
 ]);
 
-/** Read-only geometry, deliberately independent of screenshot export. */
-async function getLayoutTree(rootId: string, maxNodes = 2000) {
-  const root = await figma.getNodeByIdAsync(rootId);
-  if (!root || root.type === "DOCUMENT" || root.type === "PAGE")
-    throw new Error("Scene root required");
-  const nodes: unknown[] = [];
-  let truncated = false;
-  function visit(node: SceneNode, depth: number) {
-    if (nodes.length >= maxNodes || depth > 100) {
-      truncated = true;
-      return;
-    }
-    nodes.push({
-      id: node.id,
-      parentId: node.parent?.id,
-      name: node.name,
-      type: node.type,
-      visible: node.visible,
-      localSize: { width: node.width, height: node.height },
-      absoluteTransform: node.absoluteTransform,
-      absoluteBoundingBox: node.absoluteBoundingBox,
-      absoluteRenderBounds: "absoluteRenderBounds" in node ? node.absoluteRenderBounds : null,
-      clipsContent: "clipsContent" in node ? node.clipsContent : false,
-    });
-    if ("children" in node) for (const child of node.children) visit(child, depth + 1);
-  }
-  visit(root, 0);
-  return {
-    schemaVersion: 1,
-    snapshotId: new Date().toISOString(),
-    atomicWithScreenshot: false,
-    fileKey: figma.fileKey ?? null,
-    fileName: figma.root.name,
-    pageId: figma.currentPage.id,
-    rootId,
-    truncated,
-    nodes,
-    capture: {
-      coordinateSpace: "document-absolute",
-      window: root.absoluteBoundingBox,
-      exportSettings: {
-        format: "PNG",
-        contentsOnly: true,
-        useAbsoluteBounds: true,
-        constraint: { type: "SCALE", value: 1 },
-      },
-      dimensionsAreMeasuredFromImage: false,
-      clipping:
-        "Rectangles are layout AABBs; ancestor masks and painted visibility are not evaluated.",
-    },
-  };
-}
-
 export const handleRequest = async (request: ServerRequest): Promise<PluginResponse> => {
   try {
     if (EDIT_REQUEST_TYPES.has(request.type)) {
       requireWritableEditor(request.type);
     }
     switch (request.type) {
-      case "get_document":
-        return {
-          type: request.type,
-          requestId: request.requestId,
-          data: serializeNode(figma.currentPage),
-        };
-      case "get_selection":
-        return {
-          type: request.type,
-          requestId: request.requestId,
-          data: figma.currentPage.selection.map((node) => serializeNode(node)),
-        };
-      case "get_layout_tree": {
-        const rootId = request.nodeIds?.[0];
-        if (!rootId) throw new Error("rootId is required");
-        return {
-          type: request.type,
-          requestId: request.requestId,
-          data: await getLayoutTree(rootId, Number(request.params?.maxNodes ?? 2000)),
-        };
-      }
-      case "get_node": {
-        const nodeId = request.nodeIds && request.nodeIds[0];
-        if (!nodeId) {
-          throw new Error("nodeIds is required for get_node");
-        }
-        const node = await figma.getNodeByIdAsync(nodeId);
-        if (!node || node.type === "DOCUMENT") {
-          throw new Error(`Node not found: ${nodeId}`);
-        }
-        const data = serializeNode(node as SceneNode);
-        if (!request.params?.includePrototype) {
-          return { type: request.type, requestId: request.requestId, data };
-        }
-        requirePrototypes("get_node includePrototype");
-        return {
-          type: request.type,
-          requestId: request.requestId,
-          data: { ...data, prototype: await scanPrototype(node) },
-        };
-      }
       case "get_prototype_connections": {
         requirePrototypes(request.type);
         const nodeId = request.nodeIds?.[0];
@@ -270,148 +163,6 @@ export const handleRequest = async (request: ServerRequest): Promise<PluginRespo
             nodeName: node.name,
             previousReactions,
             reactions: node.reactions,
-          },
-        };
-      }
-      case "get_metadata": {
-        return {
-          type: request.type,
-          requestId: request.requestId,
-          data: {
-            editorType: figma.editorType,
-            fileName: figma.root.name,
-            currentPageId: figma.currentPage.id,
-            currentPageName: figma.currentPage.name,
-            pageCount: figma.root.children.length,
-            pages: figma.root.children.map((page) => ({
-              id: page.id,
-              name: page.name,
-            })),
-          },
-        };
-      }
-      case "get_design_context": {
-        const depth = typeof request.params?.depth === "number" ? request.params.depth : 2;
-        const serializeWithDepth = async (
-          node: SerializableNode,
-          currentDepth: number
-        ): Promise<ReturnType<typeof serializeNode>> => {
-          const serialized = serializeNode(node);
-          if (currentDepth >= depth && serialized.children) {
-            // Truncate children at depth limit, but show count
-            return {
-              ...serialized,
-              children: undefined,
-              childCount:
-                (node as ChildrenMixin & SceneNode).children?.filter((c) => c.visible !== false)
-                  .length ?? 0,
-            } as ReturnType<typeof serializeNode> & { childCount: number };
-          }
-          if (serialized.children) {
-            const childNodes = await Promise.all(
-              serialized.children.map((child) => figma.getNodeByIdAsync(child.id))
-            );
-            const serializedChildren = await Promise.all(
-              childNodes
-                .filter(
-                  (n): n is SceneNode =>
-                    n !== null && n.type !== "DOCUMENT" && "visible" in n && n.visible !== false
-                )
-                .map((n) => serializeWithDepth(n, currentDepth + 1))
-            );
-            return {
-              ...serialized,
-              children: serializedChildren,
-            };
-          }
-          return serialized;
-        };
-
-        const selection = figma.currentPage.selection;
-        const contextNodes =
-          selection.length > 0
-            ? await Promise.all(selection.map((node) => serializeWithDepth(node, 0)))
-            : [await serializeWithDepth(figma.currentPage, 0)];
-
-        return {
-          type: request.type,
-          requestId: request.requestId,
-          data: {
-            fileName: figma.root.name,
-            currentPage: {
-              id: figma.currentPage.id,
-              name: figma.currentPage.name,
-            },
-            selectionCount: selection.length,
-            context: contextNodes,
-          },
-        };
-      }
-      case "get_screenshot": {
-        const format =
-          request.params?.format === "SVG" ||
-          request.params?.format === "PDF" ||
-          request.params?.format === "JPG" ||
-          request.params?.format === "PNG"
-            ? request.params.format
-            : "PNG";
-        const scale = typeof request.params?.scale === "number" ? request.params.scale : 2;
-        const clip = request.params?.clip === true;
-
-        // Determine which node(s) to export
-        let targetNodes: SceneNode[];
-        if (request.nodeIds && request.nodeIds.length > 0) {
-          const nodes = await Promise.all(request.nodeIds.map((id) => figma.getNodeByIdAsync(id)));
-          targetNodes = nodes.filter(
-            (node): node is SceneNode =>
-              node !== null && node.type !== "DOCUMENT" && node.type !== "PAGE"
-          );
-        } else {
-          targetNodes = [...figma.currentPage.selection];
-        }
-
-        if (targetNodes.length === 0) {
-          throw new Error("No nodes to export. Select nodes or provide nodeIds.");
-        }
-
-        const exports = await Promise.all(
-          targetNodes.map(async (node) => {
-            const commonSettings = clip ? { contentsOnly: true, useAbsoluteBounds: true } : {};
-            const settings: ExportSettings =
-              format === "SVG"
-                ? { format: "SVG", ...commonSettings }
-                : format === "PDF"
-                  ? { format: "PDF", ...commonSettings }
-                  : format === "JPG"
-                    ? {
-                        format: "JPG",
-                        constraint: { type: "SCALE", value: scale },
-                        ...commonSettings,
-                      }
-                    : {
-                        format: "PNG",
-                        constraint: { type: "SCALE", value: scale },
-                        ...commonSettings,
-                      };
-
-            const bytes = await node.exportAsync(settings);
-            const base64 = figma.base64Encode(bytes);
-            return {
-              nodeId: node.id,
-              nodeName: node.name,
-              format,
-              base64,
-              width: node.width,
-              height: node.height,
-            };
-          })
-        );
-
-        return {
-          type: request.type,
-          requestId: request.requestId,
-          data: {
-            exports,
           },
         };
       }
@@ -738,32 +489,6 @@ export const handleRequest = async (request: ServerRequest): Promise<PluginRespo
             nodeId: node.id,
             nodeName: node.name,
             applied,
-          },
-        };
-      }
-      case "create_page": {
-        const params = request.params ?? {};
-        const page = figma.createPage();
-
-        if (typeof params.name === "string") {
-          page.name = params.name;
-        }
-
-        // The document is loaded with `documentAccess: "dynamic-page"`, so the
-        // page must be switched with the async setter — assigning
-        // `figma.currentPage` directly throws there.
-        if (params.setAsCurrent === true) {
-          await figma.setCurrentPageAsync(page);
-        }
-
-        return {
-          type: request.type,
-          requestId: request.requestId,
-          data: {
-            pageId: page.id,
-            pageName: page.name,
-            index: figma.root.children.indexOf(page),
-            isCurrentPage: figma.currentPage.id === page.id,
           },
         };
       }
@@ -1661,40 +1386,6 @@ export const handleRequest = async (request: ServerRequest): Promise<PluginRespo
           data: {
             parentId,
             orphanIds: orphans.map((o) => o.id),
-          },
-        };
-      }
-      case "set_selection": {
-        const ids = request.nodeIds ?? [];
-        const nodes: SceneNode[] = [];
-        for (const id of ids) {
-          nodes.push(await getSceneNodeById(id));
-        }
-        figma.currentPage.selection = nodes;
-
-        return {
-          type: request.type,
-          requestId: request.requestId,
-          data: {
-            selectedCount: nodes.length,
-            selectedIds: nodes.map((n) => n.id),
-          },
-        };
-      }
-      case "scroll_and_zoom_into_view": {
-        if (!request.nodeIds || request.nodeIds.length === 0) {
-          throw new Error("nodeIds is required for scroll_and_zoom_into_view");
-        }
-
-        const nodes = await Promise.all(request.nodeIds.map((nodeId) => getSceneNodeById(nodeId)));
-        figma.viewport.scrollAndZoomIntoView(nodes);
-
-        return {
-          type: request.type,
-          requestId: request.requestId,
-          data: {
-            framedCount: nodes.length,
-            framedIds: nodes.map((n) => n.id),
           },
         };
       }
