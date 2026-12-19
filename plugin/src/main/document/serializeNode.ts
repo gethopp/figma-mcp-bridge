@@ -2,6 +2,25 @@ import { serializeEffects } from "../appearance/effects";
 import type { SerializedEffect } from "../appearance/effects";
 import { serializePaints } from "../appearance/paints";
 import type { SerializedPaint } from "../appearance/paints";
+import {
+  serializeComponentProperties,
+  serializePropertyDefinitions,
+} from "../components/serialize";
+import type {
+  SerializedComponentProperty,
+  SerializedPropertyDefinition,
+} from "../components/serialize";
+
+type VariableRef = { id: string; name?: string };
+
+/**
+ * `SceneNode.boundVariables` holds one alias for plain node fields, an alias
+ * per paint/effect/text range for `fills`, `strokes`, `effects` and text
+ * fields, and a map of property name to alias for `componentProperties`.
+ */
+type SerializedBinding = VariableRef | VariableRef[] | Record<string, VariableRef>;
+
+type SerializedVariableMode = { collection?: string; modeId: string; mode?: string };
 
 // --- Serialized auto-layout ---
 type SerializedAutoLayout = {
@@ -41,6 +60,12 @@ type SerializedStyles = {
   clipsContent?: boolean;
   rotation?: number;
   constraints?: { horizontal: string; vertical: string };
+  textStyleId?: string | "mixed";
+  effectStyleId?: string;
+  gridStyleId?: string;
+  boundVariables?: Record<string, SerializedBinding>;
+  explicitVariableModes?: Record<string, SerializedVariableMode>;
+  componentPropertyReferences?: Record<string, string>;
 };
 
 type SerializedBounds = {
@@ -57,8 +82,175 @@ export type SerializedNode = {
   bounds?: SerializedBounds;
   characters?: string;
   styles?: SerializedStyles;
+  description?: string;
+  componentPropertyDefinitions?: Record<string, SerializedPropertyDefinition>;
+  variantProperties?: Record<string, string>;
+  mainComponentId?: string;
+  componentProperties?: Record<string, SerializedComponentProperty>;
   children?: SerializedNode[];
   childCount?: number;
+};
+
+/** Variable and collection lookups, cached for one serialization request. */
+export type SerializeContext = {
+  variable(id: string): Promise<VariableRef>;
+  collection(id: string): Promise<VariableCollection | null>;
+};
+
+const cached = <T>(load: (id: string) => Promise<T>): ((id: string) => Promise<T>) => {
+  const cache = new Map<string, Promise<T>>();
+  return (id) => {
+    let result = cache.get(id);
+    if (!result) {
+      result = load(id);
+      cache.set(id, result);
+    }
+    return result;
+  };
+};
+
+export const createSerializeContext = (): SerializeContext => ({
+  // Library variables that are not imported resolve to null; keep their id.
+  variable: cached((id) =>
+    figma.variables.getVariableByIdAsync(id).then(
+      (variable): VariableRef => (variable ? { id, name: variable.name } : { id }),
+      (): VariableRef => ({ id })
+    )
+  ),
+  collection: cached((id) => figma.variables.getVariableCollectionByIdAsync(id).catch(() => null)),
+});
+
+const isVariableAlias = (value: unknown): value is VariableAlias =>
+  typeof value === "object" && value !== null && "type" in value && value.type === "VARIABLE_ALIAS";
+
+const serializeBinding = async (
+  value: unknown,
+  context: SerializeContext
+): Promise<SerializedBinding | undefined> => {
+  if (isVariableAlias(value)) return context.variable(value.id);
+  if (Array.isArray(value)) {
+    const aliases = value.filter(isVariableAlias);
+    return aliases.length > 0
+      ? Promise.all(aliases.map((alias) => context.variable(alias.id)))
+      : undefined;
+  }
+  if (typeof value === "object" && value !== null) {
+    const properties = Object.entries(value).filter((entry): entry is [string, VariableAlias] =>
+      isVariableAlias(entry[1])
+    );
+    if (properties.length === 0) return undefined;
+    return Object.fromEntries(
+      await Promise.all(
+        properties.map(async ([name, alias]) => [name, await context.variable(alias.id)] as const)
+      )
+    );
+  }
+  return undefined;
+};
+
+const serializeBoundVariables = async (
+  node: SerializableNode,
+  context: SerializeContext
+): Promise<Record<string, SerializedBinding> | undefined> => {
+  if (!("boundVariables" in node) || !node.boundVariables) return undefined;
+  const entries = await Promise.all(
+    Object.entries(node.boundVariables).map(
+      async ([field, value]: [string, unknown]) =>
+        [field, await serializeBinding(value, context)] as const
+    )
+  );
+  const bound = entries.filter(
+    (entry): entry is readonly [string, SerializedBinding] => entry[1] !== undefined
+  );
+  return bound.length > 0 ? Object.fromEntries(bound) : undefined;
+};
+
+const serializeExplicitModes = async (
+  node: SerializableNode,
+  context: SerializeContext
+): Promise<Record<string, SerializedVariableMode> | undefined> => {
+  if (!("explicitVariableModes" in node)) return undefined;
+  const modes = Object.entries(node.explicitVariableModes);
+  if (modes.length === 0) return undefined;
+  return Object.fromEntries(
+    await Promise.all(
+      modes.map(async ([collectionId, modeId]) => {
+        const collection = await context.collection(collectionId);
+        const mode = collection?.modes.find((candidate) => candidate.modeId === modeId)?.name;
+        return [collectionId, { collection: collection?.name, modeId, mode }] as const;
+      })
+    )
+  );
+};
+
+/** Style links, variable bindings, modes and property references, emitted only when set. */
+const serializeDesignSystemStyles = async (
+  node: SerializableNode,
+  context: SerializeContext
+): Promise<SerializedStyles> => {
+  const styles: SerializedStyles = {};
+  if ("textStyleId" in node && node.textStyleId !== "") {
+    styles.textStyleId = isMixed(node.textStyleId) ? "mixed" : node.textStyleId;
+  }
+  if ("effectStyleId" in node && node.effectStyleId !== "") {
+    styles.effectStyleId = node.effectStyleId;
+  }
+  if ("gridStyleId" in node && node.gridStyleId !== "") {
+    styles.gridStyleId = node.gridStyleId;
+  }
+  const boundVariables = await serializeBoundVariables(node, context);
+  if (boundVariables) {
+    styles.boundVariables = boundVariables;
+  }
+  const explicitVariableModes = await serializeExplicitModes(node, context);
+  if (explicitVariableModes) {
+    styles.explicitVariableModes = explicitVariableModes;
+  }
+  if ("componentPropertyReferences" in node && node.componentPropertyReferences) {
+    const references = Object.entries(node.componentPropertyReferences).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string"
+    );
+    if (references.length > 0) {
+      styles.componentPropertyReferences = Object.fromEntries(references);
+    }
+  }
+  return styles;
+};
+
+/**
+ * Figma throws when reading `componentPropertyDefinitions` on a variant, so
+ * variants only report their `variantProperties`; the set holds the definitions.
+ */
+const serializeComponentData = async (node: SerializableNode): Promise<Partial<SerializedNode>> => {
+  switch (node.type) {
+    case "COMPONENT_SET":
+      return {
+        description: node.description || undefined,
+        componentPropertyDefinitions: serializePropertyDefinitions(
+          node.componentPropertyDefinitions
+        ),
+      };
+    case "COMPONENT": {
+      const isVariant = node.parent?.type === "COMPONENT_SET";
+      return {
+        description: node.description || undefined,
+        variantProperties: node.variantProperties ?? undefined,
+        componentPropertyDefinitions: isVariant
+          ? undefined
+          : serializePropertyDefinitions(node.componentPropertyDefinitions),
+      };
+    }
+    case "INSTANCE": {
+      // `mainComponent` is write-only under `documentAccess: "dynamic-page"`.
+      const mainComponent = await node.getMainComponentAsync();
+      return {
+        mainComponentId: mainComponent?.id,
+        componentProperties: serializeComponentProperties(node.componentProperties),
+      };
+    }
+    default:
+      return {};
+  }
 };
 
 const isMixed = (value: unknown): value is symbol => typeof value === "symbol";
@@ -237,13 +429,18 @@ const serializeStyles = (node: SerializableNode): SerializedStyles => {
  */
 export type SerializableNode = SceneNode | PageNode;
 
-export const serializeNode = (node: SerializableNode): SerializedNode => {
+const serializeTree = async (
+  node: SerializableNode,
+  context: SerializeContext,
+  remainingDepth: number
+): Promise<SerializedNode> => {
   const base: SerializedNode = {
     id: node.id,
     name: node.name,
     type: node.type,
     bounds: getBounds(node),
-    styles: serializeStyles(node),
+    styles: { ...serializeStyles(node), ...(await serializeDesignSystemStyles(node, context)) },
+    ...(await serializeComponentData(node)),
   };
 
   // Handle Figma TEXT nodes and FigJam STICKY / SHAPE_WITH_TEXT nodes (which
@@ -264,50 +461,32 @@ export const serializeNode = (node: SerializableNode): SerializedNode => {
   }
 
   if ("children" in node) {
+    const visibleChildren = node.children.filter((child) => child.visible !== false);
+    if (remainingDepth <= 0) {
+      return { ...base, childCount: visibleChildren.length };
+    }
     return {
       ...base,
-      children: node.children
-        .filter((child) => child.visible !== false)
-        .map((child) => serializeNode(child)),
+      children: await Promise.all(
+        visibleChildren.map((child) => serializeTree(child, context, remainingDepth - 1))
+      ),
     };
   }
 
   return base;
 };
 
+export const serializeNode = (
+  node: SerializableNode,
+  context: SerializeContext = createSerializeContext()
+): Promise<SerializedNode> => serializeTree(node, context, Infinity);
+
 /**
  * Like `serializeNode`, but stops `maxDepth` levels below `node`, reporting how
  * many visible children were left out.
  */
-export const serializeWithDepth = async (
+export const serializeWithDepth = (
   node: SerializableNode,
   maxDepth: number,
-  currentDepth = 0
-): Promise<SerializedNode> => {
-  const serialized = serializeNode(node);
-  if (currentDepth >= maxDepth && serialized.children) {
-    return {
-      ...serialized,
-      children: undefined,
-      childCount: "children" in node ? node.children.filter((c) => c.visible !== false).length : 0,
-    };
-  }
-  if (serialized.children) {
-    const childNodes = await Promise.all(
-      serialized.children.map((child) => figma.getNodeByIdAsync(child.id))
-    );
-    const serializedChildren = await Promise.all(
-      childNodes
-        .filter(
-          (n): n is SceneNode =>
-            n !== null && n.type !== "DOCUMENT" && "visible" in n && n.visible !== false
-        )
-        .map((n) => serializeWithDepth(n, maxDepth, currentDepth + 1))
-    );
-    return {
-      ...serialized,
-      children: serializedChildren,
-    };
-  }
-  return serialized;
-};
+  context: SerializeContext = createSerializeContext()
+): Promise<SerializedNode> => serializeTree(node, context, maxDepth);

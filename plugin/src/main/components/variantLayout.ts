@@ -6,31 +6,55 @@
 export const DEFAULT_VARIANT_GAP = 100;
 export const VARIANT_SET_PADDING = 20;
 
-export type VariantLayout = "ROW" | "COLUMN";
+export type VariantLayout = "ROW" | "COLUMN" | "GRID";
 
 type Size = { width: number; height: number };
 
-/** Positions for each variant, in order, and the size of the set that wraps them. */
-export const layoutVariants = (variants: readonly Size[], layout: VariantLayout, gap: number) => {
+/** Start offset of each track, given the size of every track. */
+const trackOffsets = (sizes: number[], gap: number) => {
   let offset = VARIANT_SET_PADDING;
-  let crossSize = 0;
-  const positions = variants.map(({ width, height }) => {
-    if (layout === "ROW") {
-      const position = { x: offset, y: VARIANT_SET_PADDING };
-      offset += width + gap;
-      crossSize = Math.max(crossSize, height);
-      return position;
-    }
-    const position = { x: VARIANT_SET_PADDING, y: offset };
-    offset += height + gap;
-    crossSize = Math.max(crossSize, width);
-    return position;
+  return sizes.map((size) => {
+    const start = offset;
+    offset += size + gap;
+    return start;
   });
-  const mainSize = offset - gap + VARIANT_SET_PADDING;
-  crossSize += VARIANT_SET_PADDING * 2;
+};
+
+const sum = (sizes: number[]) => sizes.reduce((total, size) => total + size, 0);
+
+/**
+ * Positions for each variant, in order, and the size of the set that wraps them. Variants
+ * fill rows left to right; each column is as wide as its widest variant and each row as
+ * tall as its tallest. ROW is a single row and COLUMN a single column.
+ */
+export const layoutVariants = (
+  variants: readonly Size[],
+  layout: VariantLayout,
+  gap: number,
+  columns = variants.length
+) => {
+  const perRow = Math.max(
+    1,
+    layout === "ROW" ? variants.length : layout === "COLUMN" ? 1 : columns
+  );
+  const columnWidths: number[] = [];
+  const rowHeights: number[] = [];
+  variants.forEach(({ width, height }, index) => {
+    const column = index % perRow;
+    const row = Math.floor(index / perRow);
+    columnWidths[column] = Math.max(columnWidths[column] ?? 0, width);
+    rowHeights[row] = Math.max(rowHeights[row] ?? 0, height);
+  });
+  const columnX = trackOffsets(columnWidths, gap);
+  const rowY = trackOffsets(rowHeights, gap);
+  const span = (sizes: number[]) =>
+    sum(sizes) + gap * Math.max(0, sizes.length - 1) + VARIANT_SET_PADDING * 2;
   return {
-    positions,
-    width: layout === "ROW" ? mainSize : crossSize,
-    height: layout === "ROW" ? crossSize : mainSize,
+    positions: variants.map((_, index) => ({
+      x: columnX[index % perRow],
+      y: rowY[Math.floor(index / perRow)],
+    })),
+    width: span(columnWidths),
+    height: span(rowHeights),
   };
 };

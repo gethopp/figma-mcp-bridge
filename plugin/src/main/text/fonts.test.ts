@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { ensureFont, fontsInUse, loadFontsForText } from "./fonts";
+import { ensureFont, fontsInUse, loadFontsForText, loadFontWithFallback } from "./fonts";
 import type { FontSource } from "./fonts";
 
 const inter: FontName = { family: "Inter", style: "Regular" };
@@ -60,4 +60,51 @@ test("ensureFont loads the requested font and returns it", async () => {
   installFigma();
   expect(await ensureFont("Roboto", "Medium")).toEqual({ family: "Roboto", style: "Medium" });
   expect(loaded).toEqual([{ family: "Roboto", style: "Medium" }]);
+});
+
+describe("loadFontWithFallback", () => {
+  const available = [
+    { family: "Inter", style: "Regular" },
+    { family: "Inter", style: "Semi Bold" },
+  ];
+
+  const installFonts = () =>
+    Object.assign(globalThis, {
+      figma: {
+        loadFontAsync: async (font: FontName) => {
+          if (!available.some((f) => f.family === font.family && f.style === font.style)) {
+            throw new Error(`The font "${font.family} ${font.style}" could not be loaded`);
+          }
+          loaded.push(font);
+        },
+        listAvailableFontsAsync: async () => available.map((fontName) => ({ fontName })),
+      },
+    });
+
+  test("loads the requested font when it exists", async () => {
+    installFonts();
+    expect(await loadFontWithFallback("Inter", "Regular")).toEqual({
+      font: { family: "Inter", style: "Regular" },
+      substituted: false,
+    });
+  });
+
+  test("falls back to a style that differs only in spacing or case", async () => {
+    installFonts();
+    expect(await loadFontWithFallback("Inter", "Semibold")).toEqual({
+      font: { family: "Inter", style: "Semi Bold" },
+      substituted: true,
+    });
+    expect(loaded).toEqual([{ family: "Inter", style: "Semi Bold" }]);
+  });
+
+  test("lists the family's styles when none match", async () => {
+    installFonts();
+    await expect(loadFontWithFallback("Inter", "Black")).rejects.toThrow(
+      'Font "Inter Black" is not available. Inter styles: Regular, Semi Bold'
+    );
+    await expect(loadFontWithFallback("Nope", "Regular")).rejects.toThrow(
+      'Font family "Nope" is not available'
+    );
+  });
 });

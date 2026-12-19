@@ -8,11 +8,16 @@ describe("serializeVariableValue", () => {
     expect(serializeVariableValue(false)).toBe(false);
   });
 
-  test("keeps only the target id of an alias", () => {
+  test("keeps the target id of an alias and adds its name when known", () => {
     expect(serializeVariableValue({ type: "VARIABLE_ALIAS", id: "VariableID:1:2" })).toEqual({
       type: "VARIABLE_ALIAS",
       id: "VariableID:1:2",
     });
+    expect(
+      serializeVariableValue({ type: "VARIABLE_ALIAS", id: "VariableID:1:2" }, (id) =>
+        id === "VariableID:1:2" ? "color/accent/primary" : undefined
+      )
+    ).toEqual({ type: "VARIABLE_ALIAS", id: "VariableID:1:2", aliasName: "color/accent/primary" });
   });
 
   test("tags colors and defaults RGB alpha to 1", () => {

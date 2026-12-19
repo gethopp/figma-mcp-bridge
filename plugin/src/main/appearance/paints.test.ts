@@ -1,5 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { buildGradientPaint, isGradientPaintType, serializePaints, solidPaint } from "./paints";
+import {
+  buildGradientPaint,
+  gradientTransformFromAngle,
+  isGradientPaintType,
+  serializePaints,
+  solidPaint,
+} from "./paints";
 
 test("solidPaint parses hex and defaults opacity to 1", () => {
   expect(solidPaint("#ff0000")).toEqual({ type: "SOLID", color: { r: 1, g: 0, b: 0 }, opacity: 1 });
@@ -92,5 +98,30 @@ describe("serializePaints", () => {
         opacity: undefined,
       },
     ]);
+  });
+});
+
+describe("gradientTransformFromAngle", () => {
+  const project = (transform: Transform, x: number, y: number) =>
+    transform[0][0] * x + transform[0][1] * y + transform[0][2];
+
+  test("90 degrees is Figma's default left-to-right gradient", () => {
+    const transform = gradientTransformFromAngle(90);
+    expect(transform.flat().map((value) => Number(value.toFixed(6)) + 0)).toEqual([
+      1, 0, 0, 0, 1, 0,
+    ]);
+  });
+
+  test("135 degrees runs from the top-left corner to the bottom-right corner", () => {
+    const transform = gradientTransformFromAngle(135);
+    expect(project(transform, 0, 0)).toBeCloseTo(0);
+    expect(project(transform, 1, 1)).toBeCloseTo(1);
+    expect(project(transform, 1, 0)).toBeCloseTo(0.5);
+  });
+
+  test("180 degrees runs top to bottom", () => {
+    const transform = gradientTransformFromAngle(180);
+    expect(project(transform, 0.3, 0)).toBeCloseTo(0);
+    expect(project(transform, 0.7, 1)).toBeCloseTo(1);
   });
 });

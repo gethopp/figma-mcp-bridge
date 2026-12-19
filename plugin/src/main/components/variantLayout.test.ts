@@ -27,3 +27,20 @@ test("lays variants out in a padded column sized to the widest variant", () => {
     height: 140,
   });
 });
+
+test("lays variants out in a grid with per-column widths and per-row heights", () => {
+  const grid = [
+    { width: 100, height: 40 },
+    { width: 120, height: 60 },
+    { width: 80, height: 50 },
+  ];
+  expect(layoutVariants(grid, "GRID", 10, 2)).toEqual({
+    positions: [
+      { x: 20, y: 20 },
+      { x: 130, y: 20 },
+      { x: 20, y: 90 },
+    ],
+    width: 270,
+    height: 160,
+  });
+});

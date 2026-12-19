@@ -31,6 +31,9 @@ const installFigma = ({
       editorType,
       getStyleByIdAsync: async (id: string) => (id === style.id ? style : null),
       getLocalPaintStylesAsync: async () => localStyles,
+      getLocalTextStylesAsync: async () => [],
+      getLocalEffectStylesAsync: async () => [],
+      getLocalGridStylesAsync: async () => [],
       getNodeByIdAsync: async (id: string) => nodes.find((node) => node.id === id) ?? null,
     },
   });
@@ -83,7 +86,16 @@ describe("apply_paint_style", () => {
     installFigma({ nodes: [fillable("1:10")], localStyles: [] });
     await expect(
       applyPaintStyle({ nodeIds: ["1:10"], params: { styleId: style.id } })
-    ).rejects.toThrow(`Paint Style is not local to this file: ${style.id}`);
+    ).rejects.toThrow(
+      `apply_paint_style: style "Brand/Primary" (${style.id}) is not local to this file`
+    );
+  });
+
+  test("accepts a style name in place of its id", async () => {
+    installFigma({ nodes: [fillable("1:10")] });
+    expect(
+      await applyPaintStyle({ nodeIds: ["1:10"], params: { styleId: "Brand/Primary" } })
+    ).toMatchObject({ styleId: style.id, verified: true });
   });
 
   test("is only available in Figma Design", async () => {

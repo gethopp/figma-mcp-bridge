@@ -2,7 +2,7 @@ import { getSceneNodeById } from "../figma/lookup";
 import type { OperationInput } from "../registry";
 import { parseHexColor, toHex } from "./colors";
 
-const buildEffect = (raw: Record<string, unknown>, i: number): Effect => {
+export const buildEffect = (raw: Record<string, unknown>, i: number): Effect => {
   const type = raw.type;
   if (type === "DROP_SHADOW" || type === "INNER_SHADOW") {
     if (typeof raw.color !== "string") {

@@ -17,7 +17,8 @@ export class Follower {
     fileKey?: string
   ): Promise<BridgeResponse> {
     const rpcReq: RPCRequest = { tool: requestType };
-    if (nodeIds && nodeIds.length > 0) rpcReq.nodeIds = nodeIds;
+    // Forward [] too: the leader re-validates, and set_selection requires nodeIds ([] clears).
+    if (nodeIds) rpcReq.nodeIds = nodeIds;
     if (params && Object.keys(params).length > 0) rpcReq.params = params;
     if (fileKey) rpcReq.fileKey = fileKey;
 

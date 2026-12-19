@@ -1,8 +1,11 @@
-import { serializeNode } from "../document/serializeNode";
+import { createSerializeContext, serializeNode } from "../document/serializeNode";
 import { getSceneNodeById } from "../figma/lookup";
 import type { OperationInput } from "../registry";
 
-export const getSelection = () => figma.currentPage.selection.map((node) => serializeNode(node));
+export const getSelection = () => {
+  const context = createSerializeContext();
+  return Promise.all(figma.currentPage.selection.map((node) => serializeNode(node, context)));
+};
 
 export const setSelection = async ({ nodeIds }: OperationInput) => {
   const nodes: SceneNode[] = [];

@@ -1,5 +1,13 @@
+import { serializePaints } from "../appearance/paints";
+import { runBatch } from "../batch";
+import { getSceneNodeById } from "../figma/lookup";
 import { appendToParentIfProvided, positionNode } from "../figma/placement";
 import type { OperationInput } from "../registry";
+
+const SCALE_MODES: readonly ImagePaint["scaleMode"][] = ["FILL", "FIT", "CROP", "TILE"];
+
+const isScaleMode = (value: unknown): value is ImagePaint["scaleMode"] =>
+  SCALE_MODES.some((mode) => mode === value);
 
 const decodeBase64ToBytes = (base64: string): Uint8Array => {
   try {
@@ -62,4 +70,40 @@ export const createImage = async ({ params }: OperationInput) => {
     height: node.height,
     imageHash: image.hash,
   };
+};
+
+export const setImageFill = async ({ nodeIds, params }: OperationInput) => {
+  const toolName = "set_image_fill";
+  if (typeof params.imageBase64 !== "string" || params.imageBase64.length === 0) {
+    throw new Error(`imageBase64 is required for ${toolName}`);
+  }
+  const scaleMode = params.scaleMode ?? "FILL";
+  if (!isScaleMode(scaleMode)) {
+    throw new Error(`${toolName}: scaleMode must be one of ${SCALE_MODES.join(", ")}`);
+  }
+  if (nodeIds.length === 0) {
+    throw new Error(`nodeIds is required for ${toolName}`);
+  }
+  const image = figma.createImage(decodeBase64ToBytes(params.imageBase64));
+
+  return runBatch(toolName, nodeIds, async (nodeId) => {
+    const node = await getSceneNodeById(nodeId);
+    if (!("fills" in node)) {
+      throw new Error(`Node does not support fills: ${node.id} (${node.type})`);
+    }
+    const previousFills = serializePaints(node.fills);
+    node.fills = [{ type: "IMAGE", imageHash: image.hash, scaleMode }];
+    const [applied] = typeof node.fills === "symbol" ? [] : node.fills;
+    if (applied?.type !== "IMAGE" || applied.imageHash !== image.hash) {
+      throw new Error(`Figma did not confirm the image fill on ${node.id}`);
+    }
+    return {
+      nodeId: node.id,
+      nodeName: node.name,
+      previousFills,
+      imageHash: image.hash,
+      scaleMode,
+      verified: true,
+    };
+  });
 };

@@ -1,6 +1,13 @@
 import { getSceneNodeById } from "../figma/lookup";
 import type { OperationInput } from "../registry";
 
+const SIDE_WEIGHTS: readonly (keyof IndividualStrokesMixin)[] = [
+  "strokeTopWeight",
+  "strokeRightWeight",
+  "strokeBottomWeight",
+  "strokeLeftWeight",
+];
+
 export const setStrokeProperties = async ({ nodeIds, params }: OperationInput) => {
   const nodeId = nodeIds[0];
   if (!nodeId) {
@@ -16,6 +23,21 @@ export const setStrokeProperties = async ({ nodeIds, params }: OperationInput) =
     }
     node.strokeWeight = params.strokeWeight;
     applied.strokeWeight = params.strokeWeight;
+  }
+
+  const sides = SIDE_WEIGHTS.filter((side) => params[side] !== undefined);
+  if (sides.length > 0) {
+    if (!("strokeTopWeight" in node)) {
+      throw new Error(`Node does not support per-side stroke weights: ${node.id} (${node.type})`);
+    }
+    for (const side of sides) {
+      const weight = params[side];
+      if (typeof weight !== "number" || weight < 0) {
+        throw new Error(`${side} must be a non-negative number`);
+      }
+      node[side] = weight;
+      applied[side] = node[side];
+    }
   }
 
   if (

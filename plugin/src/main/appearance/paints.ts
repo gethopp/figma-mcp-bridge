@@ -45,6 +45,24 @@ export const buildGradientPaint = (
   };
 };
 
+/**
+ * A linear gradient transform for a CSS angle in degrees: 0 points up, 90 left to right,
+ * 135 top-left to bottom-right. Figma's gradient runs along x of the transformed unit
+ * square, so the first row projects onto the CSS gradient line, scaled so the corners land
+ * on 0 and 1 (https://www.w3.org/TR/css-images-3/#linear-gradient-syntax). Measured in the
+ * node's unit square, so the angle stretches with the node's aspect ratio.
+ */
+export const gradientTransformFromAngle = (degrees: number): Transform => {
+  const radians = (degrees * Math.PI) / 180;
+  const dx = Math.sin(radians);
+  const dy = -Math.cos(radians);
+  const length = Math.abs(dx) + Math.abs(dy);
+  return [
+    [dx / length, dy / length, 0.5 - (0.5 * (dx + dy)) / length],
+    [-dy, dx, 0.5 + 0.5 * dy - 0.5 * dx],
+  ];
+};
+
 type SerializedSolidPaint = {
   type: "SOLID";
   color: string;

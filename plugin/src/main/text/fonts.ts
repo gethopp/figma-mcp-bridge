@@ -32,3 +32,32 @@ export const ensureFont = async (family: string, style: string): Promise<FontNam
   await figma.loadFontAsync(font);
   return font;
 };
+
+const normalizeStyle = (style: string) => style.replace(/[\s_-]/g, "").toLowerCase();
+
+/**
+ * Loads `family style`, falling back to the same family's style that differs only in
+ * spacing or case ("Semibold" and "Semi Bold" both exist in the wild). `substituted` is
+ * true when the loaded font is not the one requested.
+ */
+export const loadFontWithFallback = async (
+  family: string,
+  style: string
+): Promise<{ font: FontName; substituted: boolean }> => {
+  try {
+    return { font: await ensureFont(family, style), substituted: false };
+  } catch {
+    const styles = (await figma.listAvailableFontsAsync())
+      .map(({ fontName }) => fontName)
+      .filter((font) => font.family === family);
+    const match = styles.find((font) => normalizeStyle(font.style) === normalizeStyle(style));
+    if (!match) {
+      throw new Error(
+        styles.length === 0
+          ? `Font family "${family}" is not available in this file. Choose another family.`
+          : `Font "${family} ${style}" is not available. ${family} styles: ${styles.map((font) => font.style).join(", ")}`
+      );
+    }
+    return { font: await ensureFont(match.family, match.style), substituted: true };
+  }
+};

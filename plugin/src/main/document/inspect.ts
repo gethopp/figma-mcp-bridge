@@ -1,7 +1,7 @@
 import { requirePrototypes } from "../figma/editor";
 import { scanPrototype } from "../prototype/reader";
 import type { OperationInput } from "../registry";
-import { serializeNode, serializeWithDepth } from "./serializeNode";
+import { createSerializeContext, serializeNode, serializeWithDepth } from "./serializeNode";
 
 export const getDocument = () => serializeNode(figma.currentPage);
 
@@ -14,7 +14,7 @@ export const getNode = async ({ nodeIds, params }: OperationInput) => {
   if (!node || node.type === "DOCUMENT") {
     throw new Error(`Node not found: ${nodeId}`);
   }
-  const data = serializeNode(node);
+  const data = await serializeNode(node);
   if (!params.includePrototype) {
     return data;
   }
@@ -25,10 +25,11 @@ export const getNode = async ({ nodeIds, params }: OperationInput) => {
 export const getDesignContext = async ({ params }: OperationInput) => {
   const depth = typeof params.depth === "number" ? params.depth : 2;
   const selection = figma.currentPage.selection;
+  const context = createSerializeContext();
   const contextNodes =
     selection.length > 0
-      ? await Promise.all(selection.map((node) => serializeWithDepth(node, depth)))
-      : [await serializeWithDepth(figma.currentPage, depth)];
+      ? await Promise.all(selection.map((node) => serializeWithDepth(node, depth, context)))
+      : [await serializeWithDepth(figma.currentPage, depth, context)];
 
   return {
     fileName: figma.root.name,

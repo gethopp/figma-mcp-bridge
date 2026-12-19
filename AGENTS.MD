@@ -59,7 +59,7 @@ Every tool goes through the same path: the server schema and registration, one p
 1. **`server/src/schema.ts`**: define the zod input. Reuse `createFigmaNodeIdSchema()` and `fileKeyField`, give every field a `.describe()`, and put cross-field rules in `.refine()`. Register it in `toolInputSchemas` and add its mapper to `rpcToArgs` (the compiler will complain if you forget).
 2. **`server/src/tools.ts`**: register with `server.tool(...)`, validate with `parseToolInput`, and forward with `renderResponse(() => node.sendWithParams(...))`. The tool description is what the AI client reads, so state what it does, what it accepts, and where it is unavailable.
 3. **`plugin/src/main/`**: write the handler in the domain folder it belongs to, with a colocated test, and register it in `registry.ts` as `read`, `session` or `write` (`write` blocks it in Dev Mode). [plugin/AGENTS.md](plugin/AGENTS.md#add-or-change-a-tool) covers each step, including FigJam and Figma Design guards.
-4. **`README.md`**: add a row to the Available Tools table and, for write tools, a line in Editing Notes covering limits and the editors where it is unavailable.
+4. **`README.md`**: add a row to the table of the matching group under Available Tools and, for write tools, a note below that table covering limits and the editors where it is unavailable. Update the group's **Works in** line if the tool changes it.
 
 Conventions to keep:
 
