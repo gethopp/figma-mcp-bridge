@@ -1,0 +1,200 @@
+You are testing a Figma MCP server (Figma MCP Bridge). Your job is to build a small, themed design system and a dashboard in the connected Figma file, using only the MCP tools you have, and then report honestly what worked. This is a capability benchmark: the report at the end matters as much as the design.
+
+=====================================================================
+GROUND RULES
+=====================================================================
+1. Work autonomously. Do not ask me questions; make a sensible choice, note it, and keep going.
+2. Prefer dedicated tools. Use `run_script` (raw Plugin API JavaScript) ONLY when no dedicated tool can do the step. If you use it, mark that step as "WORKAROUND" in the report. If `run_script` is disabled or fails, mark the step "UNSUPPORTED" and continue.
+3. Never fake success. After every phase, read back what you created (get_node, get_variable_defs, get_styles, get_design_context or get_screenshot) and confirm it matches the spec. If it doesn't, try once to fix it, then record the gap.
+4. If a step fails, do not stop. Record the exact error message, skip what depends on it if you must, and carry on with the next phase.
+5. Use the exact names given below, so results are comparable across runs and models.
+6. Keep a running log of: tools called, node IDs created, errors, and retries.
+7. Do not delete anything outside the page you create, and do not touch existing pages.
+8. Figma plan limits are not tool failures. If Figma refuses a step because of the file's plan (e.g. "Limited to 1 modes only"), mark it "SKIPPED — plan limit", quote the message, and follow the fallback the step describes.
+
+=====================================================================
+PHASE 0 — RECON
+=====================================================================
+0.1 Call list_files and get_metadata. Report the file name, editor type (Design / FigJam / Dev Mode) and the pages.
+0.2 Call get_variable_defs and get_styles. Report what already exists so you don't collide with it.
+0.3 Create a new page named "Golden Test" and switch to it. All work below goes on this page.
+0.4 On that page, create three sections laid out left to right with 200px gaps: "01 Tokens", "02 Components", "03 Screens".
+
+=====================================================================
+PHASE 1 — DESIGN TOKENS (VARIABLES)
+=====================================================================
+1.1 Create a variable collection named "Theme" with two modes: "Light" and "Dark".
+    PLAN LIMIT FALLBACK: free Figma plans allow one mode per collection. If adding "Dark" is refused for that reason, keep "Theme" with the single mode "Light", mark 1.1 PARTIAL ("plan allows 1 mode"), and continue in SINGLE-THEME MODE for the rest of the run:
+      - give variables only their Light values;
+      - skip every Dark-only step (each one says so below) and mark it "SKIPPED — plan allows 1 mode";
+      - do not work around it with a second collection or hand-recolored copies.
+1.2 Create these COLOR variables with these values (Light / Dark; Light only in single-theme mode):
+    color/bg/canvas          #F7F8FA / #0E1116
+    color/bg/surface         #FFFFFF / #161B22
+    color/bg/surface-muted   #F1F3F5 / #1F2630
+    color/border/subtle      #E3E6EA / #2D333B
+    color/text/primary       #111827 / #F3F4F6
+    color/text/secondary     #6B7280 / #9CA3AF
+    color/text/on-accent     #FFFFFF / #0E1116
+    color/accent/primary     #4F46E5 / #818CF8
+    color/accent/hover       #4338CA / #A5B4FC
+    color/status/success     #16A34A / #4ADE80
+    color/status/danger      #DC2626 / #F87171
+1.3 Create a second collection named "Primitives" (single mode) with these FLOAT variables:
+    radius/sm = 4, radius/md = 8, radius/lg = 16
+    space/xs = 4, space/sm = 8, space/md = 16, space/lg = 24, space/xl = 32
+1.4 Create one alias variable in "Theme": color/focus-ring, whose value in every mode REFERENCES color/accent/primary (a variable alias, not a copied hex). Also set the scopes of the radius/* variables to corner radius only and the space/* variables to gap and padding only.
+1.5 Verify with get_variable_defs: both collections, the Theme modes (one in single-theme mode), all values, and the alias.
+1.6 Inside "01 Tokens", build a visual swatch sheet: for each color variable, a 64x64 rectangle whose fill is BOUND to that variable (not a hard-coded hex), with a text label below showing the variable name. Lay them out in an auto-layout grid (wrap) with space/md gaps.
+
+=====================================================================
+PHASE 2 — STYLES
+=====================================================================
+2.1 Create text styles (font Inter; fall back to any available sans font and note it):
+    Heading/H1      28 / Bold     / line height 36
+    Heading/H2      20 / Semibold / line height 28
+    Body/Regular    14 / Regular  / line height 20
+    Body/Small      12 / Regular  / line height 16
+    Label/Medium    14 / Medium   / line height 20
+2.2 Create an effect style "Elevation/1": drop shadow, y=1, blur=3, color #000000 at 10% opacity, plus a second drop shadow y=1, blur=2, 6% opacity.
+2.3 Create a paint style "Brand/Gradient": linear gradient from color/accent/primary to #EC4899, 135 degrees.
+2.4 Verify with get_styles.
+
+=====================================================================
+PHASE 3 — BUTTON COMPONENT (THE CORE TEST)
+=====================================================================
+3.1 Inside "02 Components", create a frame named "Button".
+    - Horizontal auto layout, hug width and height, center aligned on both axes.
+    - Padding: vertical bound to space/sm, horizontal bound to space/md. Gap bound to space/sm.
+    - Corner radius bound to radius/md.
+    - Fill BOUND to color/accent/primary.
+3.2 Inside it, add:
+    - An icon: import this SVG as vector layers, 16x16, named "Icon", with its stroke bound to color/text/on-accent:
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 3v10M3 8h10" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round"/></svg>
+    - A text layer named "Label" with content "Button", using text style Label/Medium, fill BOUND to color/text/on-accent.
+3.3 Convert the frame to a component named "Button".
+3.4 Add component properties:
+    - TEXT property "Label" wired to the Label layer's characters.
+    - BOOLEAN property "Show icon" wired to the Icon layer's visibility (default true).
+    - INSTANCE_SWAP property "Icon" if supported (otherwise record UNSUPPORTED).
+3.5 Build variants and combine them into a component set named "Button" with properties:
+    Type  = Primary | Secondary | Ghost
+    State = Default | Hover | Disabled
+    (9 variants total). Specs:
+    - Primary:   fill color/accent/primary; Hover uses color/accent/hover; label color/text/on-accent.
+    - Secondary: fill color/bg/surface, 1px inside stroke bound to color/border/subtle, label color/text/primary.
+    - Ghost:     no fill, label color/accent/primary; Hover fill color/bg/surface-muted.
+    - Disabled (any type): layer opacity 40%.
+    Lay the variants out in a 3x3 grid with 24px gaps.
+3.6 Add a prototype interaction on each Default variant: "While hovering" -> change to the matching Hover variant (Smart animate, 150ms ease-out). If variant-change reactions aren't possible, record it.
+3.7 Verify: get_node on the component set; confirm the 9 variants, the component properties, and that fills/strokes/radius/padding report BOUND variables rather than raw values. Take a screenshot of the component set.
+
+=====================================================================
+PHASE 4 — MORE COMPONENTS
+=====================================================================
+4.1 "Stat Card" component: vertical auto layout, padding space/lg, gap space/xs, fill color/bg/surface, radius radius/lg, 1px stroke color/border/subtle, effect style Elevation/1, fixed width 260 / hug height. Children:
+    - "Title" text (Body/Small, color/text/secondary) default "Total revenue"
+    - "Value" text (Heading/H1, color/text/primary) default "$48,210"
+    - "Delta" text (Body/Small, color/status/success) default "+12.4% vs last month"
+    Expose Title, Value and Delta as TEXT component properties.
+4.2 "Nav Item" component set with State = Default | Active:
+    horizontal auto layout, padding space/sm / space/md, radius radius/md, fill width.
+    Default: no fill, text color/text/secondary. Active: fill color/bg/surface-muted, text color/text/primary, Label/Medium.
+4.3 "Avatar" component: 32x32 ellipse with an image fill loaded from https://i.pravatar.cc/128?img=12 (if remote images fail, use any local image or a solid fill and record it).
+4.4 "Table Row" component: horizontal auto layout, fill width, padding space/sm / space/md, bottom border 1px color/border/subtle, with 4 text cells: Customer, Date, Amount, Status. Status is a small pill (auto-layout frame, radius 999, fill color/bg/surface-muted).
+
+=====================================================================
+PHASE 5 — DASHBOARD SCREEN (LIGHT)
+=====================================================================
+5.1 Inside "03 Screens", create a frame "Dashboard / Light", 1440x900, fill color/bg/canvas, clip content, with the Theme collection explicitly set to the "Light" mode on this frame.
+5.2 Layout (use auto layout everywhere it makes sense, horizontal root):
+    - Sidebar (fixed width 240, fill height): fill color/bg/surface, right border color/border/subtle, padding space/lg, gap space/xs. Contents: a logo text "Hopp" (Heading/H2), then 5 Nav Item INSTANCES: Overview (Active), Analytics, Customers, Orders, Settings.
+    - Main (fill width, fill height): vertical, padding space/xl, gap space/lg.
+      a) Header row (fill width, space-between): left "Overview" (Heading/H1) + subtitle "Welcome back, Kostas" (Body/Regular, color/text/secondary); right group with an Avatar instance, a Button instance (Type=Secondary, Label "Export", Show icon off) and a Button instance (Type=Primary, Label "New report").
+      b) Stats row: 4 Stat Card INSTANCES with overridden text:
+         "Total revenue" / "$48,210" / "+12.4% vs last month"
+         "Active users"  / "2,431"   / "+3.1% vs last month"
+         "Churn rate"    / "1.8%"    / "-0.4% vs last month"
+         "Open tickets"  / "37"      / "+5 since yesterday" (make this Delta use color/status/danger)
+         Cards should fill the row width equally.
+      c) Chart card (fill width, height 320): fill color/bg/surface, radius radius/lg, Elevation/1. Title "Revenue over time" (Heading/H2). Draw a bar chart of 12 bars (Jan–Dec) using rectangles with fills bound to color/accent/primary, heights varying between 40 and 220, bottom-aligned, equal spacing, plus month labels underneath. Additionally overlay a smooth trend line imported as SVG.
+      d) "Recent orders" card (fill width): header text + 5 Table Row INSTANCES with realistic overridden data (names, dates, amounts, statuses Paid/Pending/Refunded).
+5.3 Set resizing/constraints so that if the dashboard frame is widened to 1680, the sidebar stays 240 and the main area stretches. Test it: resize to 1680, screenshot, then resize back to 1440.
+5.4 Verify with get_design_context and a screenshot of the whole frame.
+
+=====================================================================
+PHASE 6 — DARK THEME
+=====================================================================
+In single-theme mode, skip this whole phase: mark 6.1, 6.2 and 6.3 "SKIPPED — plan allows 1 mode" and go to Phase 7.
+6.1 Duplicate "Dashboard / Light" with an offset of 200px to the right; rename it "Dashboard / Dark".
+6.2 Set the Theme collection's mode on "Dashboard / Dark" to "Dark". Do NOT recolor anything by hand: every color must flip purely through the variable mode.
+6.3 Screenshot both dashboards side by side and confirm the colors switched. List any layer that did NOT switch (that means it was hard-coded instead of bound) and fix it by binding it.
+
+=====================================================================
+PHASE 7 — PROTOTYPE & MOTION
+=====================================================================
+7.1 Create a frame "Report / Light" (1440x900, same sidebar via duplicate or instances, main area shows a Heading/H1 "New report" and a Secondary "Back" button).
+7.2 Prototype: "New report" button on the Light dashboard -> On click -> Navigate to "Report / Light" (Smart animate, 300ms). "Back" button -> navigate back to the dashboard.
+7.3 Set "Dashboard / Light" as a flow starting point named "Main flow" if possible.
+7.4 Verify with get_prototype_connections and trace_prototype_flow.
+7.5 Motion (beta): list available motion presets and apply a subtle fade/slide-in to the 4 stat cards on the Light dashboard, staggered if possible. Read it back with get_node_motion.
+
+=====================================================================
+PHASE 8 — PROPAGATION & EDITING TESTS
+=====================================================================
+8.1 Change the Primitives variable radius/md from 8 to 12. Confirm (via get_node or screenshot) that every Button and Nav Item instance updated on both dashboards (the Light dashboard only, in single-theme mode).
+8.2 Change color/accent/primary Light value to #2563EB. Confirm the Light dashboard updated and the Dark one did not. In single-theme mode, confirm the Light dashboard only and note that the Dark check was skipped.
+8.3 Edit the main "Button" component (Primary/Default): increase horizontal padding to space/lg. Confirm instances updated but the "Export" and "New report" label overrides were preserved.
+8.4 Rename the 3rd nav item instance label to "Clients" via an instance override (do not detach).
+8.5 Select the 4 stat cards, scroll and zoom the viewport to them, then clear the selection.
+8.6 Layout helpers: duplicate one Avatar instance 3 times, distribute the 4 avatars horizontally with equal gaps, align them to an 8px grid, then group them as "Avatar stack" and ungroup again.
+
+=====================================================================
+PHASE 9 — FAILURE / SAFETY CASES (expected to be refused)
+=====================================================================
+9.1 Call get_node with a node ID that doesn't exist (e.g. "999999:1"). Record the error message — it should be clear, not a crash.
+9.2 Try delete_nodes on the "Avatar stack" duplicates WITHOUT confirmation. It should be refused. Then delete them WITH confirmation.
+9.3 Try to set an invalid value (e.g. corner radius -10 or opacity 2). Record whether it was rejected with a useful message.
+9.4 Try to bind a COLOR variable to a FLOAT property (e.g. color/accent/primary to corner radius). Record the result.
+
+=====================================================================
+PHASE 10 — DESIGN-TO-CODE READBACK
+=====================================================================
+10.1 Using only read tools (get_design_context, get_variable_defs, get_node), generate:
+     - a CSS file defining the Theme tokens as CSS custom properties for :root (Light) and [data-theme="dark"] (Dark), plus the Primitives. In single-theme mode, emit :root only and do not invent Dark values that are not in the file;
+     - a React + TypeScript <Button> component supporting type, state/disabled, label and showIcon, using those CSS variables (no hard-coded colors).
+10.2 Note anything you could NOT recover from the file (e.g. variable aliases, component properties, effect style values).
+
+=====================================================================
+PHASE 11 — OPTIONAL: FIGJAM
+=====================================================================
+11.1 If list_files shows a FigJam file connected, switch to it and build a user-flow diagram: three shapes-with-text ("Dashboard", "New report", "Report saved"), a sticky note with "Golden test run — <your model name>", and connectors between the shapes with labels "Click New report" and "Save". Put everything in a section named "Golden Test Flow" and fit the section to its content.
+11.2 If no FigJam file is connected, record "SKIPPED — no FigJam file".
+
+=====================================================================
+PHASE 12 — FINAL SCREENSHOTS
+=====================================================================
+12.1 Export PNG screenshots (2x) of: "01 Tokens", the Button component set, "Dashboard / Light", "Dashboard / Dark" (skip in single-theme mode), "Report / Light". Save them locally if a save tool exists, otherwise return them inline.
+
+=====================================================================
+FINAL REPORT (REQUIRED — USE THIS EXACT FORMAT)
+=====================================================================
+A) Summary: model name, total tool calls, total errors, total retries, rough wall-clock time, and whether the run used single-theme mode (and the exact plan-limit message if so).
+
+B) Scorecard — one row per numbered step (0.1 through 12.1):
+   Step | Status | Tools used | Notes / error message
+   Status is one of:
+     NATIVE       — done with dedicated tools and verified
+     WORKAROUND   — done only via run_script or a hacky approach (say what)
+     PARTIAL      — done but deviates from the spec (say how)
+     UNSUPPORTED  — no way to do it with the available tools
+     FAILED       — should have worked but errored (paste the error)
+     SKIPPED      — not attempted (say why)
+
+C) Capability gaps: a bullet list of the missing MCP tools or parameters that would have turned WORKAROUND / UNSUPPORTED steps into NATIVE, each with a one-line proposed tool name and signature (e.g. `create_variable(collectionId, name, type, valuesByMode)`).
+
+D) Bugs found: anything where a tool reported success but the read-back showed otherwise, or returned an unhelpful error.
+
+E) Visual quality self-assessment (1–5) for: token sheet, button component set, light dashboard, dark dashboard (N/A in single-theme mode). One sentence each on what you'd improve.
+
+F) Node ID index: the IDs of every top-level thing you created (page, sections, collections, components, component sets, screens).
