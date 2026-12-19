@@ -28,6 +28,11 @@ jobs:
 
       # `bun run check` type-checks and builds the plugin without test files.
       # These are the plugin/AGENTS.md "Verify locally" commands.
+      # registry.test.ts imports server/src/schema.ts, which needs zod from server/.
+      - name: Install server dependencies
+        working-directory: server
+        run: bun install --frozen-lockfile
+
       - name: Install plugin dependencies
         run: bun install --frozen-lockfile
 
