@@ -2,15 +2,15 @@ import { requireFigJamApi } from "../figma/editor";
 import { appendToParentIfProvided, positionNode } from "../figma/placement";
 import type { OperationInput } from "../registry";
 
-export const createSticky = async ({ params }: OperationInput) => {
+export const createSticky = async ({ params }: OperationInput<"create_sticky">) => {
   requireFigJamApi("create_sticky", "createSticky", figma.createSticky);
 
   const sticky = figma.createSticky();
 
-  if (typeof params.name === "string") {
+  if (params.name !== undefined) {
     sticky.name = params.name;
   }
-  if (typeof params.characters === "string") {
+  if (params.characters !== undefined) {
     try {
       const currentFont = sticky.text.fontName;
       if (typeof currentFont !== "symbol") {
@@ -23,7 +23,7 @@ export const createSticky = async ({ params }: OperationInput) => {
     }
   }
 
-  if (typeof params.isWideWidth === "boolean") {
+  if (params.isWideWidth !== undefined) {
     sticky.isWideWidth = params.isWideWidth;
   }
 

@@ -49,17 +49,13 @@ const checkDestination = async (action: NodeAction) => {
   }
 };
 
-export const setReactions = async ({ nodeIds, params }: OperationInput) => {
+export const setReactions = async ({ nodeIds, params }: OperationInput<"set_reactions">) => {
   requirePrototypes("set_reactions");
   const nodeId = nodeIds[0];
   if (!nodeId) {
     throw new Error("nodeIds is required for set_reactions");
   }
-  const input = params.reactions;
-  if (!Array.isArray(input)) {
-    throw new Error("reactions (array) is required for set_reactions");
-  }
-  const reactions = input.map(stripResolvedFields);
+  const reactions = params.reactions.map(stripResolvedFields);
   if (!reactions.every(isReaction)) {
     throw new Error("set_reactions: each reaction needs a trigger and an actions array");
   }

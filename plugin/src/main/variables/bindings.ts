@@ -268,25 +268,10 @@ const bindOnNode = async (nodeId: string, bindings: Binding[], paintIndex: numbe
   };
 };
 
-const bindingEntries = (toolName: string, bindings: unknown) => {
-  if (typeof bindings !== "object" || bindings === null || Array.isArray(bindings)) {
-    throw new Error(`${toolName}: bindings must map field names to a variable or null`);
-  }
-  return Object.entries(bindings);
-};
-
 const resolveBindingRef = async (
-  toolName: string,
-  name: string,
-  ref: unknown,
+  ref: string | null,
   resolver: VariableResolver
-): Promise<Variable | null> => {
-  if (ref === null) return null;
-  if (typeof ref !== "string") {
-    throw new Error(`${toolName}: bindings.${name} must be a variable id, name or null`);
-  }
-  return resolver.variable(ref);
-};
+): Promise<Variable | null> => (ref === null ? null : resolver.variable(ref));
 
 const requireVariableType = (
   toolName: string,
@@ -305,65 +290,47 @@ const requireVariableType = (
 /** Resolves and type-checks `{ [typography field]: variable | null }` for a text style. */
 export const resolveTextStyleBindings = async (
   toolName: string,
-  bindings: unknown,
+  bindings: Record<string, string | null>,
   resolver: VariableResolver
 ) => {
   const resolved: { field: VariableBindableTextField; variable: Variable | null }[] = [];
-  for (const [name, ref] of bindingEntries(toolName, bindings)) {
+  for (const [name, ref] of Object.entries(bindings)) {
     if (!isKeyOf(TEXT_FIELDS, name)) {
       throw new Error(
         `${toolName}: text styles cannot bind "${name}". Supported fields: ${Object.keys(TEXT_FIELDS).join(", ")}`
       );
     }
-    const variable = await resolveBindingRef(toolName, name, ref, resolver);
+    const variable = await resolveBindingRef(ref, resolver);
     requireVariableType(toolName, variable, name, TEXT_FIELDS[name].type, "a text style");
     resolved.push({ field: name, variable });
   }
   return resolved;
 };
 
-export const bindVariables = async ({ nodeIds, params }: OperationInput) => {
+export const bindVariables = async ({ nodeIds, params }: OperationInput<"bind_variables">) => {
   const toolName = "bind_variables";
   requireFigmaDesign(toolName);
-  const entries = bindingEntries(toolName, params.bindings);
   const paintIndex = params.paintIndex ?? 0;
-  if (typeof paintIndex !== "number" || !Number.isInteger(paintIndex) || paintIndex < 0) {
-    throw new Error(`${toolName}: paintIndex must be a non-negative integer`);
-  }
 
   // Resolve and type-check every binding before any node changes.
   const resolver = createVariableResolver(toolName);
   const resolved: Binding[] = [];
-  for (const [name, ref] of entries) {
-    const variable = await resolveBindingRef(toolName, name, ref, resolver);
+  for (const [name, ref] of Object.entries(params.bindings)) {
+    const variable = await resolveBindingRef(ref, resolver);
     for (const field of parseFields(name)) {
       requireVariableType(toolName, variable, field.name, specOf(field).type, nodeIds.join(", "));
       resolved.push({ field, variable });
     }
   }
-  if (resolved.length === 0) {
-    throw new Error(`${toolName}: bindings must contain at least one field`);
-  }
 
   return runBatch(toolName, nodeIds, (nodeId) => bindOnNode(nodeId, resolved, paintIndex));
 };
 
-export const setVariableMode = async ({ nodeIds, params }: OperationInput) => {
+export const setVariableMode = async ({ nodeIds, params }: OperationInput<"set_variable_mode">) => {
   const toolName = "set_variable_mode";
   requireFigmaDesign(toolName);
-  if (typeof params.collection !== "string") {
-    throw new Error(`collection is required for ${toolName}`);
-  }
   const collection = await createVariableResolver(toolName).collection(params.collection);
-  const mode =
-    params.mode === null
-      ? null
-      : typeof params.mode === "string"
-        ? resolveMode(collection, params.mode, toolName)
-        : undefined;
-  if (mode === undefined) {
-    throw new Error(`${toolName}: mode must be a mode name, a mode id, or null to clear it`);
-  }
+  const mode = params.mode === null ? null : resolveMode(collection, params.mode, toolName);
   const modeName = (modeId: string | undefined) =>
     modeId === undefined
       ? null

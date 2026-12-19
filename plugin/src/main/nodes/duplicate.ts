@@ -15,7 +15,7 @@ const cloneNode = async (
   return { source, clone };
 };
 
-export const duplicateNodes = async ({ nodeIds }: OperationInput) => {
+export const duplicateNodes = async ({ nodeIds }: OperationInput<"duplicate_nodes">) => {
   if (nodeIds.length === 0) {
     throw new Error("nodeIds is required for duplicate_nodes");
   }
@@ -37,14 +37,14 @@ export const duplicateNodes = async ({ nodeIds }: OperationInput) => {
   };
 };
 
-export const duplicateWithOffset = async ({ nodeIds, params }: OperationInput) => {
+export const duplicateWithOffset = async ({
+  nodeIds,
+  params,
+}: OperationInput<"duplicate_with_offset">) => {
   if (nodeIds.length === 0) {
     throw new Error("nodeIds is required for duplicate_with_offset");
   }
   const { offsetX, offsetY } = params;
-  if (typeof offsetX !== "number" || typeof offsetY !== "number") {
-    throw new Error("offsetX and offsetY are required for duplicate_with_offset");
-  }
 
   const duplicates = [];
   for (const nodeId of nodeIds) {

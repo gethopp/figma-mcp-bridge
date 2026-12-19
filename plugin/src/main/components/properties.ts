@@ -1,6 +1,6 @@
 import { requireFigmaDesign } from "../figma/editor";
 import { getSceneNodeById } from "../figma/lookup";
-import { readStringList, requireConfirm, requireString } from "../params";
+import { requireConfirm } from "../params";
 import type { OperationInput } from "../registry";
 import { serializePropertyDefinitions } from "./serialize";
 
@@ -119,11 +119,11 @@ const readDefaultValue = async (
 };
 
 const readPreferredValues = async (
-  value: unknown,
+  ids: string[],
   toolName: string
 ): Promise<InstanceSwapPreferredValue[]> =>
   Promise.all(
-    readStringList(value, "preferredValues", toolName).map(async (id) => {
+    ids.map(async (id) => {
       const node = await requireComponentNode(id, "preferredValues entry", toolName);
       return { type: node.type, key: node.key };
     })
@@ -137,13 +137,12 @@ const isInside = (node: BaseNode, owner: PropertyOwner) => {
 };
 
 const resolveBindTargets = async (
-  value: unknown,
+  ids: string[] | undefined,
   type: AuthoredPropertyType,
   owner: PropertyOwner,
   toolName: string
 ) => {
-  const ids = readStringList(value, "bindTo", toolName);
-  if (ids.length === 0) return [];
+  if (ids === undefined) return [];
   if (type === "VARIANT") {
     throw new Error(`${toolName}: bindTo is not supported for VARIANT properties`);
   }
@@ -182,15 +181,14 @@ const bindLayer = (node: SceneNode, field: ReferenceField, key: string) => {
 const definitionOf = (owner: PropertyOwner, key: string) =>
   serializePropertyDefinitions(owner.componentPropertyDefinitions)?.[key];
 
-export const addComponentProperty = async ({ nodeIds, params }: OperationInput) => {
+export const addComponentProperty = async ({
+  nodeIds,
+  params,
+}: OperationInput<"add_component_property">) => {
   const toolName = "add_component_property";
   requireFigmaDesign(toolName);
   const owner = await getPropertyOwner(nodeIds, toolName);
-  const name = requireString(params.name, "name", toolName);
-  const type = params.type;
-  if (!isAuthoredType(type)) {
-    throw new Error(`${toolName}: type must be one of ${AUTHORED_TYPES.join(", ")}`);
-  }
+  const { name, type } = params;
   if (type === "VARIANT" && owner.type !== "COMPONENT_SET") {
     throw new Error(
       `${toolName}: VARIANT properties need a component set. Use create_variant_matrix or combine_as_variants to turn ${describeOwner(owner)} into one.`
@@ -229,13 +227,20 @@ export const addComponentProperty = async ({ nodeIds, params }: OperationInput) 
   }
 };
 
-export const editComponentProperty = async ({ nodeIds, params }: OperationInput) => {
+export const editComponentProperty = async ({
+  nodeIds,
+  params,
+}: OperationInput<"edit_component_property">) => {
   const toolName = "edit_component_property";
   requireFigmaDesign(toolName);
   const owner = await getPropertyOwner(nodeIds, toolName);
   const definitions = owner.componentPropertyDefinitions;
-  const ref = requireString(params.property, "property", toolName);
-  const key = resolvePropertyKey(Object.keys(definitions), ref, toolName, describeOwner(owner));
+  const key = resolvePropertyKey(
+    Object.keys(definitions),
+    params.property,
+    toolName,
+    describeOwner(owner)
+  );
   const { type } = definitions[key];
   if (!isAuthoredType(type)) {
     throw new Error(`${toolName}: ${type} properties are not supported`);
@@ -246,7 +251,7 @@ export const editComponentProperty = async ({ nodeIds, params }: OperationInput)
     defaultValue?: string | boolean;
     preferredValues?: InstanceSwapPreferredValue[];
   } = {};
-  if (params.name !== undefined) update.name = requireString(params.name, "name", toolName);
+  if (params.name !== undefined) update.name = params.name;
   if (params.defaultValue !== undefined) {
     if (type === "VARIANT") {
       throw new Error(
@@ -263,9 +268,6 @@ export const editComponentProperty = async ({ nodeIds, params }: OperationInput)
     }
     update.preferredValues = await readPreferredValues(params.preferredValues, toolName);
   }
-  if (Object.keys(update).length === 0) {
-    throw new Error(`${toolName}: pass name, defaultValue or preferredValues`);
-  }
 
   const previous = definitionOf(owner, key);
   const newKey = owner.editComponentProperty(key, update);
@@ -279,14 +281,21 @@ export const editComponentProperty = async ({ nodeIds, params }: OperationInput)
   };
 };
 
-export const deleteComponentProperty = async ({ nodeIds, params }: OperationInput) => {
+export const deleteComponentProperty = async ({
+  nodeIds,
+  params,
+}: OperationInput<"delete_component_property">) => {
   const toolName = "delete_component_property";
   requireFigmaDesign(toolName);
   requireConfirm(params, toolName);
   const owner = await getPropertyOwner(nodeIds, toolName);
   const definitions = owner.componentPropertyDefinitions;
-  const ref = requireString(params.property, "property", toolName);
-  const key = resolvePropertyKey(Object.keys(definitions), ref, toolName, describeOwner(owner));
+  const key = resolvePropertyKey(
+    Object.keys(definitions),
+    params.property,
+    toolName,
+    describeOwner(owner)
+  );
   const { type } = definitions[key];
   if (type === "VARIANT") {
     throw new Error(

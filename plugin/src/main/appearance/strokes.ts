@@ -8,7 +8,10 @@ const SIDE_WEIGHTS: readonly (keyof IndividualStrokesMixin)[] = [
   "strokeLeftWeight",
 ];
 
-export const setStrokeProperties = async ({ nodeIds, params }: OperationInput) => {
+export const setStrokeProperties = async ({
+  nodeIds,
+  params,
+}: OperationInput<"set_stroke_properties">) => {
   const nodeId = nodeIds[0];
   if (!nodeId) {
     throw new Error("nodeIds is required for set_stroke_properties");
@@ -17,7 +20,7 @@ export const setStrokeProperties = async ({ nodeIds, params }: OperationInput) =
   const node = await getSceneNodeById(nodeId);
   const applied: Record<string, unknown> = {};
 
-  if (typeof params.strokeWeight === "number") {
+  if (params.strokeWeight !== undefined) {
     if (!("strokeWeight" in node)) {
       throw new Error(`Node does not support strokeWeight: ${node.id}`);
     }
@@ -32,19 +35,12 @@ export const setStrokeProperties = async ({ nodeIds, params }: OperationInput) =
     }
     for (const side of sides) {
       const weight = params[side];
-      if (typeof weight !== "number" || weight < 0) {
-        throw new Error(`${side} must be a non-negative number`);
-      }
-      node[side] = weight;
+      if (weight !== undefined) node[side] = weight;
       applied[side] = node[side];
     }
   }
 
-  if (
-    params.strokeAlign === "INSIDE" ||
-    params.strokeAlign === "OUTSIDE" ||
-    params.strokeAlign === "CENTER"
-  ) {
+  if (params.strokeAlign !== undefined) {
     if (!("strokeAlign" in node)) {
       throw new Error(`Node does not support strokeAlign: ${node.id}`);
     }
@@ -52,33 +48,27 @@ export const setStrokeProperties = async ({ nodeIds, params }: OperationInput) =
     applied.strokeAlign = params.strokeAlign;
   }
 
-  if (Array.isArray(params.dashPattern)) {
+  if (params.dashPattern !== undefined) {
     if (!("dashPattern" in node)) {
       throw new Error(`Node does not support dashPattern: ${node.id}`);
     }
-    const pattern = params.dashPattern.map((n: unknown, i) => {
-      if (typeof n !== "number" || n < 0) {
-        throw new Error(`dashPattern[${i}] must be a non-negative number`);
-      }
-      return n;
-    });
-    node.dashPattern = pattern;
-    applied.dashPattern = pattern;
+    node.dashPattern = params.dashPattern;
+    applied.dashPattern = params.dashPattern;
   }
 
-  if (typeof params.strokeCap === "string") {
+  if (params.strokeCap !== undefined) {
     if (!("strokeCap" in node)) {
       throw new Error(`Node does not support strokeCap: ${node.id}`);
     }
-    node.strokeCap = params.strokeCap as StrokeCap;
+    node.strokeCap = params.strokeCap;
     applied.strokeCap = params.strokeCap;
   }
 
-  if (typeof params.strokeJoin === "string") {
+  if (params.strokeJoin !== undefined) {
     if (!("strokeJoin" in node)) {
       throw new Error(`Node does not support strokeJoin: ${node.id}`);
     }
-    node.strokeJoin = params.strokeJoin as StrokeJoin;
+    node.strokeJoin = params.strokeJoin;
     applied.strokeJoin = params.strokeJoin;
   }
 

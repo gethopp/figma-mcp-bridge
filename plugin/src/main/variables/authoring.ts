@@ -1,61 +1,21 @@
 import { parseHexColor } from "../appearance/colors";
 import { requireFigmaDesign } from "../figma/editor";
-import { isRecord, readStringList, requireConfirm, requireString } from "../params";
+import { isRecord, requireConfirm } from "../params";
 import type { OperationInput } from "../registry";
 import { describeCollection, describeVariable } from "./collections";
 import { createVariableResolver, resolveMode } from "./resolve";
 
-export const MAX_VARIABLE_BATCH = 200;
-
 /** Motion variable types (EASING, TIMING) are not authored by these tools. */
 type TokenType = Extract<VariableResolvedDataType, "COLOR" | "FLOAT" | "STRING" | "BOOLEAN">;
+type ValueFields = Pick<
+  OperationInput<"update_variables">["params"]["items"][number],
+  "valuesByMode" | "value"
+>;
 
 const TOKEN_TYPES: readonly TokenType[] = ["COLOR", "FLOAT", "STRING", "BOOLEAN"];
 
-const VARIABLE_SCOPES: readonly VariableScope[] = [
-  "ALL_SCOPES",
-  "TEXT_CONTENT",
-  "CORNER_RADIUS",
-  "WIDTH_HEIGHT",
-  "GAP",
-  "ALL_FILLS",
-  "FRAME_FILL",
-  "SHAPE_FILL",
-  "TEXT_FILL",
-  "STROKE_COLOR",
-  "STROKE_FLOAT",
-  "EFFECT_FLOAT",
-  "EFFECT_COLOR",
-  "OPACITY",
-  "COLOR_OPACITY",
-  "FONT_FAMILY",
-  "FONT_STYLE",
-  "FONT_WEIGHT",
-  "FONT_SIZE",
-  "LINE_HEIGHT",
-  "LETTER_SPACING",
-  "PARAGRAPH_SPACING",
-  "PARAGRAPH_INDENT",
-];
-
 const isTokenType = (value: unknown): value is TokenType =>
   TOKEN_TYPES.some((type) => type === value);
-
-const isScope = (value: unknown): value is VariableScope =>
-  VARIABLE_SCOPES.some((scope) => scope === value);
-
-const readScopes = (value: unknown, where: string, toolName: string) => {
-  if (value === undefined) return undefined;
-  if (!Array.isArray(value)) {
-    throw new Error(`${toolName}: ${where}.scopes must be a list of variable scopes`);
-  }
-  return value.map((scope) => {
-    if (!isScope(scope)) {
-      throw new Error(`${toolName}: ${where}.scopes has an unknown scope: ${String(scope)}`);
-    }
-    return scope;
-  });
-};
 
 /** Figma's mode limit depends on the file's plan; its own error does not say so. */
 const addModeWithHint = (
@@ -75,14 +35,12 @@ const addModeWithHint = (
 
 // --- Collections ---
 
-export const createVariableCollection = async ({ params }: OperationInput) => {
+export const createVariableCollection = async ({
+  params,
+}: OperationInput<"create_variable_collection">) => {
   const toolName = "create_variable_collection";
   requireFigmaDesign(toolName);
-  const name = requireString(params.name, "name", toolName);
-  const modes = readStringList(params.modes, "modes", toolName);
-  if (modes.length === 0) {
-    throw new Error(`${toolName}: modes must list at least one mode name`);
-  }
+  const { name, modes } = params;
   if (new Set(modes).size !== modes.length) {
     throw new Error(`${toolName}: mode names must be unique`);
   }
@@ -109,26 +67,22 @@ export const createVariableCollection = async ({ params }: OperationInput) => {
   return { collectionId: collection.id, ...describeCollection(collection) };
 };
 
-export const updateVariableCollection = async ({ params }: OperationInput) => {
+export const updateVariableCollection = async ({
+  params,
+}: OperationInput<"update_variable_collection">) => {
   const toolName = "update_variable_collection";
   requireFigmaDesign(toolName);
   const resolver = createVariableResolver(toolName);
-  const collection = await resolver.collection(
-    requireString(params.collection, "collection", toolName)
-  );
-  const addModes = readStringList(params.addModes, "addModes", toolName);
-  const removeModes = readStringList(params.removeModes, "removeModes", toolName).map((ref) =>
+  const collection = await resolver.collection(params.collection);
+  const addModes = params.addModes ?? [];
+  const removeModes = (params.removeModes ?? []).map((ref) =>
     resolveMode(collection, ref, toolName)
   );
-  const renameModes = (Array.isArray(params.renameModes) ? params.renameModes : []).map(
-    (entry: unknown, index) => {
-      if (!isRecord(entry) || typeof entry.from !== "string" || typeof entry.to !== "string") {
-        throw new Error(`${toolName}: renameModes[${index}] must be { from, to }`);
-      }
-      return { mode: resolveMode(collection, entry.from, toolName), to: entry.to };
-    }
-  );
-  const name = params.name === undefined ? undefined : requireString(params.name, "name", toolName);
+  const renameModes = (params.renameModes ?? []).map(({ from, to }) => ({
+    mode: resolveMode(collection, from, toolName),
+    to,
+  }));
+  const { name } = params;
   if (collection.modes.length + addModes.length - removeModes.length < 1) {
     throw new Error(`${toolName}: a collection must keep at least one mode`);
   }
@@ -208,7 +162,7 @@ const toPlannedValue = (
 
 /** Maps `valuesByMode` (keyed by mode name or id) plus an all-modes `value` onto mode ids. */
 const planValues = (
-  item: Record<string, unknown>,
+  item: ValueFields,
   type: TokenType,
   collection: Pick<VariableCollection, "name" | "modes">,
   where: string,
@@ -216,9 +170,6 @@ const planValues = (
 ): Map<string, PlannedValue> => {
   const planned = new Map<string, PlannedValue>();
   if (item.valuesByMode !== undefined) {
-    if (!isRecord(item.valuesByMode)) {
-      throw new Error(`${toolName}: ${where}.valuesByMode must be an object keyed by mode`);
-    }
     for (const [modeRef, input] of Object.entries(item.valuesByMode)) {
       const mode = resolveMode(collection, modeRef, toolName);
       planned.set(
@@ -269,33 +220,6 @@ const applyMetadata = (
   }
 };
 
-const readMetadata = (item: Record<string, unknown>, where: string, toolName: string) => {
-  if (item.description !== undefined && typeof item.description !== "string") {
-    throw new Error(`${toolName}: ${where}.description must be a string`);
-  }
-  if (item.hiddenFromPublishing !== undefined && typeof item.hiddenFromPublishing !== "boolean") {
-    throw new Error(`${toolName}: ${where}.hiddenFromPublishing must be a boolean`);
-  }
-  return {
-    scopes: readScopes(item.scopes, where, toolName),
-    description: item.description,
-    hiddenFromPublishing: item.hiddenFromPublishing,
-  };
-};
-
-const readItems = (value: unknown, toolName: string): Record<string, unknown>[] => {
-  if (!Array.isArray(value) || value.length === 0) {
-    throw new Error(`${toolName}: items must list at least one variable`);
-  }
-  if (value.length > MAX_VARIABLE_BATCH) {
-    throw new Error(`${toolName}: at most ${MAX_VARIABLE_BATCH} items per call`);
-  }
-  return value.map((item, index) => {
-    if (!isRecord(item)) throw new Error(`${toolName}: items[${index}] must be an object`);
-    return item;
-  });
-};
-
 const nameLookup = (variables: Iterable<Pick<Variable, "id" | "name">>) => {
   const names = new Map([...variables].map((variable) => [variable.id, variable.name]));
   return (id: string) => names.get(id);
@@ -303,14 +227,11 @@ const nameLookup = (variables: Iterable<Pick<Variable, "id" | "name">>) => {
 
 // --- Variables ---
 
-export const createVariables = async ({ params }: OperationInput) => {
+export const createVariables = async ({ params }: OperationInput<"create_variables">) => {
   const toolName = "create_variables";
   requireFigmaDesign(toolName);
   const resolver = createVariableResolver(toolName);
-  const collection = await resolver.collection(
-    requireString(params.collection, "collection", toolName)
-  );
-  const items = readItems(params.items, toolName);
+  const collection = await resolver.collection(params.collection);
 
   const existingNames = new Set(
     (await figma.variables.getLocalVariablesAsync())
@@ -318,12 +239,9 @@ export const createVariables = async ({ params }: OperationInput) => {
       .map((variable) => variable.name)
   );
   const batchTypes = new Map<string, TokenType>();
-  const planned = items.map((item, index) => {
+  const planned = params.items.map((item, index) => {
     const where = `items[${index}]`;
-    const name = requireString(item.name, `${where}.name`, toolName);
-    if (!isTokenType(item.type)) {
-      throw new Error(`${toolName}: ${where}.type must be COLOR, FLOAT, STRING or BOOLEAN`);
-    }
+    const { name, scopes, description, hiddenFromPublishing } = item;
     if (existingNames.has(name) || batchTypes.has(name)) {
       throw new Error(`${toolName}: variable "${name}" already exists in "${collection.name}"`);
     }
@@ -333,7 +251,9 @@ export const createVariables = async ({ params }: OperationInput) => {
       type: item.type,
       where,
       values: planValues(item, item.type, collection, where, toolName),
-      ...readMetadata(item, where, toolName),
+      scopes,
+      description,
+      hiddenFromPublishing,
     };
   });
 
@@ -383,32 +303,29 @@ export const createVariables = async ({ params }: OperationInput) => {
   };
 };
 
-export const updateVariables = async ({ params }: OperationInput) => {
+export const updateVariables = async ({ params }: OperationInput<"update_variables">) => {
   const toolName = "update_variables";
   requireFigmaDesign(toolName);
   const resolver = createVariableResolver(toolName);
-  const items = readItems(params.items, toolName);
-
   const planned = await Promise.all(
-    items.map(async (item, index) => {
+    params.items.map(async (item, index) => {
       const where = `items[${index}]`;
-      const variable = await resolver.variable(
-        requireString(item.variable, `${where}.variable`, toolName)
-      );
+      const { name, scopes, description, hiddenFromPublishing } = item;
+      const variable = await resolver.variable(item.variable);
       const type = variable.resolvedType;
       if (!isTokenType(type)) {
         throw new Error(`${toolName}: ${where} is a ${type} variable, which this tool cannot edit`);
       }
       const collection = await resolver.collectionOf(variable);
-      const name =
-        item.name === undefined ? undefined : requireString(item.name, `${where}.name`, toolName);
       return {
         variable,
         type,
         where,
         name,
         values: planValues(item, type, collection, where, toolName),
-        ...readMetadata(item, where, toolName),
+        scopes,
+        description,
+        hiddenFromPublishing,
       };
     })
   );
@@ -443,18 +360,13 @@ export const updateVariables = async ({ params }: OperationInput) => {
   return { updatedCount: results.length, results };
 };
 
-export const deleteVariables = async ({ params }: OperationInput) => {
+export const deleteVariables = async ({ params }: OperationInput<"delete_variables">) => {
   const toolName = "delete_variables";
   requireFigmaDesign(toolName);
   requireConfirm(params, toolName);
   const resolver = createVariableResolver(toolName);
-  const refs = readStringList(params.variables, "variables", toolName);
-  const collectionRef = params.collection;
-  if (refs.length > 0 === (collectionRef !== undefined)) {
-    throw new Error(`${toolName}: pass either variables or collection, not both`);
-  }
-
-  if (typeof collectionRef === "string") {
+  const { variables: refs = [], collection: collectionRef } = params;
+  if (collectionRef !== undefined) {
     const collection = await resolver.collection(collectionRef);
     const deleted = { id: collection.id, name: collection.name };
     const variableCount = collection.variableIds.length;

@@ -5,7 +5,7 @@ import { createSerializeContext, serializeNode, serializeWithDepth } from "./ser
 
 export const getDocument = () => serializeNode(figma.currentPage);
 
-export const getNode = async ({ nodeIds, params }: OperationInput) => {
+export const getNode = async ({ nodeIds, params }: OperationInput<"get_node">) => {
   const nodeId = nodeIds[0];
   if (!nodeId) {
     throw new Error("nodeIds is required for get_node");
@@ -22,8 +22,8 @@ export const getNode = async ({ nodeIds, params }: OperationInput) => {
   return { ...data, prototype: await scanPrototype(node) };
 };
 
-export const getDesignContext = async ({ params }: OperationInput) => {
-  const depth = typeof params.depth === "number" ? params.depth : 2;
+export const getDesignContext = async ({ params }: OperationInput<"get_design_context">) => {
+  const depth = params.depth ?? 2;
   const selection = figma.currentPage.selection;
   const context = createSerializeContext();
   const contextNodes =

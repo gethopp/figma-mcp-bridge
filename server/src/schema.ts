@@ -2286,7 +2286,7 @@ const createSvgRpcInput = createSvgInput.omit({ source: true, fileKey: true }).e
     .string()
     .min(1)
     .refine(
-      (value) => Buffer.byteLength(value, "utf8") <= MAX_SVG_BYTES,
+      (value) => new TextEncoder().encode(value).byteLength <= MAX_SVG_BYTES,
       `SVG source exceeds the ${MAX_SVG_BYTES} byte bridge limit`
     )
     .describe("SVG markup resolved from source by the tool handler"),
@@ -2326,6 +2326,33 @@ const rpcInputSchemas = {
   import_html_layers: importHtmlLayersRpcInput,
   set_image_fill: setImageFillRpcInput,
 } as const;
+
+type RpcToolName = keyof typeof rpcInputSchemas;
+
+/** Ids and the file travel beside the params, as `nodeIds` and `fileKey`. */
+type TransportField = "nodeId" | "nodeIds" | "componentId" | "rootId" | "fileKey";
+
+type RpcParamsMap = {
+  [K in RpcToolName]: Omit<z.output<(typeof rpcInputSchemas)[K]>, TransportField>;
+};
+
+/** Params the plugin receives for each tool, as validated by the server. */
+export type PluginParamsMap = Omit<RpcParamsMap, "save_screenshots">;
+
+export type PluginToolName = keyof PluginParamsMap;
+
+/** Tools whose params are all optional, so they can be sent without any. */
+export type ParamlessToolName = {
+  [K in PluginToolName]: {} extends PluginParamsMap[K] ? K : never;
+}[PluginToolName];
+
+/** A validated RPC request, keeping each tool name paired with its params. */
+export type ValidatedRpc = {
+  [K in RpcToolName]: { tool: K; params: RpcParamsMap[K] };
+}[RpcToolName];
+
+const isRpcToolName = (tool: string): tool is RpcToolName =>
+  Object.prototype.hasOwnProperty.call(rpcInputSchemas, tool);
 
 /**
  * Maps the RPC wire format { tool, nodeIds?, params? } to each tool's
@@ -2430,22 +2457,13 @@ const rpcToArgs: Record<
 /**
  * Result of validating an RPC request.
  *
- * `params` carries the schema's output so callers forward normalised values
- * rather than the caller's raw object. Without it a schema that rewrites input
- * — such as the create_* field aliases on `set_solid_fill` / `set_text_content`
- * — would pass validation here and then be rejected by the plugin, which only
- * understands the canonical spelling.
+ * `request.params` carries the schema's output so callers forward normalised
+ * values rather than the caller's raw object. Without it a schema that rewrites
+ * input — such as the create_* field aliases on `set_solid_fill` /
+ * `set_text_content` — would pass validation here and then be rejected by the
+ * plugin, which only understands the canonical spelling.
  */
-export interface RpcValidation {
-  /** Human-readable message when validation failed, null when it passed. */
-  error: string | null;
-  /**
-   * Normalised params to forward to the plugin. Undefined when validation
-   * failed, or when the tool has no schema and nothing was normalised — in that
-   * case forward the caller's original params.
-   */
-  params?: Record<string, unknown>;
-}
+export type RpcValidation = { error: string } | { error: null; request: ValidatedRpc };
 
 /** Names the tool and field, since zod's own messages (e.g. "Required") name neither. */
 function describeIssue(tool: string, issue: z.ZodIssue): string {
@@ -2455,23 +2473,17 @@ function describeIssue(tool: string, issue: z.ZodIssue): string {
   return `${tool}: ${prefix}${issue.message}`;
 }
 
-/**
- * Validate an RPC request against the corresponding tool's input schema.
- *
- * Tools without a schema are passed through unvalidated, matching the previous
- * behaviour.
- */
+/** Validate an RPC request against the corresponding tool's input schema. */
 export function validateRpc(
   tool: string,
   nodeIds?: string[],
   params?: Record<string, unknown>
 ): RpcValidation {
-  if (!(tool in rpcInputSchemas)) return { error: null };
+  if (!isRpcToolName(tool)) return { error: `Unknown tool: ${tool}` };
 
-  const name = tool as ToolName;
-  const result = rpcInputSchemas[name].safeParse(rpcToArgs[name](nodeIds, params));
+  const result = rpcInputSchemas[tool].safeParse(rpcToArgs[tool](nodeIds, params));
   if (!result.success) {
-    return { error: describeIssue(name, result.error.issues[0]) };
+    return { error: describeIssue(tool, result.error.issues[0]) };
   }
 
   // `rpcToArgs` folds the transport-level `nodeIds` into the tool schema's own
@@ -2483,8 +2495,11 @@ export function validateRpc(
   const {
     nodeId: _nodeId,
     nodeIds: _nodeIds,
+    componentId: _componentId,
+    rootId: _rootId,
     fileKey: _fileKey,
     ...rest
   } = result.data as Record<string, unknown>;
-  return { error: null, params: rest };
+  // Safe: `rest` is `tool`'s own schema output minus the transport fields.
+  return { error: null, request: { tool, params: rest } as ValidatedRpc };
 }

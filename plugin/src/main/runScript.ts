@@ -1,8 +1,8 @@
 import type { OperationInput } from "./registry";
 
-export const runScript = async ({ params }: OperationInput) => {
-  const code = params.code;
-  if (typeof code !== "string" || code.trim() === "") {
+export const runScript = async ({ params }: OperationInput<"run_script">) => {
+  const { code } = params;
+  if (code.trim() === "") {
     throw new Error("code is required for run_script");
   }
   // Cheap guard against accidental deletions; not a security boundary.

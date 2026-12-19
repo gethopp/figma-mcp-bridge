@@ -1,15 +1,9 @@
 import { isSceneNode } from "../figma/lookup";
 import type { OperationInput } from "../registry";
 
-export const getScreenshot = async ({ nodeIds, params }: OperationInput) => {
-  const format =
-    params.format === "SVG" ||
-    params.format === "PDF" ||
-    params.format === "JPG" ||
-    params.format === "PNG"
-      ? params.format
-      : "PNG";
-  const scale = typeof params.scale === "number" ? params.scale : 2;
+export const getScreenshot = async ({ nodeIds, params }: OperationInput<"get_screenshot">) => {
+  const format = params.format ?? "PNG";
+  const scale = params.scale ?? 2;
   const clip = params.clip === true;
 
   const targetNodes =

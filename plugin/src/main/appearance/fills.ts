@@ -1,8 +1,8 @@
 import { runBatch } from "../batch";
 import { getSceneNodeById } from "../figma/lookup";
 import type { OperationInput } from "../registry";
-import { buildGradientPaint, isGradientPaintType, serializePaints, solidPaint } from "./paints";
-import type { GradientStopInput } from "./paints";
+import { buildGradientPaint, readTransform, serializePaints, solidPaint } from "./paints";
+import type { GradientPaintType } from "./paints";
 
 export type PaintTarget = "fill" | "stroke";
 
@@ -33,12 +33,9 @@ const readPaints = (node: SceneNode, target: PaintTarget) => {
   throw new Error(`Node does not support ${target}s: ${node.id} (${node.type})`);
 };
 
-export const clearPaints = async ({ nodeIds, params }: OperationInput) => {
+export const clearPaints = async ({ nodeIds, params }: OperationInput<"clear_paints">) => {
   const toolName = "clear_paints";
   const target = params.target ?? "fill";
-  if (target !== "fill" && target !== "stroke") {
-    throw new Error(`${toolName}: target must be fill or stroke`);
-  }
   return runBatch(toolName, nodeIds, async (nodeId) => {
     const node = await getSceneNodeById(nodeId);
     const previousPaints = serializePaints(readPaints(node, target));
@@ -58,7 +55,7 @@ export const applySolidPaint = (
   target: PaintTarget = "fill"
 ): void => applyPaint(node, solidPaint(hex, opacity), target);
 
-export const setSolidFill = async ({ nodeIds, params }: OperationInput) => {
+export const setSolidFill = async ({ nodeIds, params }: OperationInput<"set_solid_fill">) => {
   const nodeId = nodeIds[0];
   if (!nodeId) {
     throw new Error("nodeIds is required for set_solid_fill");
@@ -66,11 +63,8 @@ export const setSolidFill = async ({ nodeIds, params }: OperationInput) => {
 
   const node = await getSceneNodeById(nodeId);
 
-  if (typeof params.hex !== "string") {
-    throw new Error("hex is required");
-  }
-  const target = params.target === "stroke" ? "stroke" : "fill";
-  const opacity = typeof params.opacity === "number" ? params.opacity : undefined;
+  const target = params.target ?? "fill";
+  const { opacity } = params;
 
   applySolidPaint(node, params.hex, opacity, target);
 
@@ -85,7 +79,7 @@ export const setSolidFill = async ({ nodeIds, params }: OperationInput) => {
   };
 };
 
-export const setGradientFill = async ({ nodeIds, params }: OperationInput) => {
+export const setGradientFill = async ({ nodeIds, params }: OperationInput<"set_gradient_fill">) => {
   const nodeId = nodeIds[0];
   if (!nodeId) {
     throw new Error("nodeIds is required for set_gradient_fill");
@@ -93,7 +87,7 @@ export const setGradientFill = async ({ nodeIds, params }: OperationInput) => {
 
   const node = await getSceneNodeById(nodeId);
 
-  const target = params.target === "stroke" ? "stroke" : "fill";
+  const target = params.target ?? "fill";
   if (target === "fill" && !("fills" in node)) {
     throw new Error(`Node does not support fills: ${node.id}`);
   }
@@ -101,25 +95,14 @@ export const setGradientFill = async ({ nodeIds, params }: OperationInput) => {
     throw new Error(`Node does not support strokes: ${node.id}`);
   }
 
-  const gradientType = typeof params.gradientType === "string" ? params.gradientType : "LINEAR";
-  const paintType = `GRADIENT_${gradientType}`;
-  if (!isGradientPaintType(paintType)) {
-    throw new Error(`Unsupported gradient type: ${gradientType}`);
-  }
-
-  if (!Array.isArray(params.gradientStops) || params.gradientStops.length < 2) {
-    throw new Error("gradientStops must have at least 2 entries");
-  }
-  const stops = params.gradientStops as GradientStopInput[];
-
-  const transform =
-    Array.isArray(params.gradientTransform) && params.gradientTransform.length === 2
-      ? (params.gradientTransform as Transform)
-      : undefined;
-
-  const opacity = typeof params.opacity === "number" ? params.opacity : undefined;
-
-  const paint = buildGradientPaint(paintType, stops, transform, opacity);
+  const gradientType = params.gradientType ?? "LINEAR";
+  const paintType: GradientPaintType = `GRADIENT_${gradientType}`;
+  const paint = buildGradientPaint(
+    paintType,
+    params.gradientStops,
+    readTransform(params.gradientTransform),
+    params.opacity
+  );
   applyPaint(node, paint, target);
 
   return {

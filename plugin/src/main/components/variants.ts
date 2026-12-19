@@ -1,7 +1,6 @@
 import { requireFigmaDesign } from "../figma/editor";
 import { getParentNodeById, getSceneNodeById } from "../figma/lookup";
 import { placeAfterSource } from "../figma/placement";
-import { isRecord, readStringList } from "../params";
 import type { OperationInput } from "../registry";
 import { DEFAULT_VARIANT_GAP, layoutVariants } from "./variantLayout";
 import type { VariantLayout } from "./variantLayout";
@@ -17,9 +16,6 @@ export const variantAxes = (set: ComponentSetNode): VariantAxes =>
       .filter(([, definition]) => definition.type === "VARIANT")
       .map(([axis, definition]) => [axis, definition.variantOptions ?? []])
   );
-
-const readGap = (value: unknown) =>
-  typeof value === "number" && value >= 0 ? value : DEFAULT_VARIANT_GAP;
 
 /** Spaces out the variants of `set` and sizes the set to wrap them. */
 const arrangeVariants = (
@@ -46,7 +42,10 @@ const describeSet = (set: ComponentSetNode) => ({
   height: set.height,
 });
 
-export const combineAsVariants = async ({ nodeIds, params }: OperationInput) => {
+export const combineAsVariants = async ({
+  nodeIds,
+  params,
+}: OperationInput<"combine_as_variants">) => {
   requireFigmaDesign("combine_as_variants");
   if (nodeIds.length < 2) {
     throw new Error("combine_as_variants requires at least 2 nodeIds");
@@ -70,20 +69,18 @@ export const combineAsVariants = async ({ nodeIds, params }: OperationInput) => 
   }
 
   const parent =
-    typeof params.parentId === "string"
+    params.parentId !== undefined
       ? await getParentNodeById(params.parentId)
       : (components[0].parent ?? figma.currentPage);
   const set = figma.combineAsVariants(components, parent);
-  if (typeof params.name === "string") {
+  if (params.name !== undefined) {
     set.name = params.name;
   }
 
-  const layout = params.layout === "COLUMN" || params.layout === "GRID" ? params.layout : "ROW";
-  const gap = readGap(params.gap);
+  const layout = params.layout ?? "ROW";
+  const gap = params.gap ?? DEFAULT_VARIANT_GAP;
   const columns =
-    typeof params.columns === "number" && Number.isInteger(params.columns) && params.columns > 0
-      ? params.columns
-      : (Object.values(variantAxes(set))[0]?.length ?? set.children.length);
+    params.columns ?? Object.values(variantAxes(set))[0]?.length ?? set.children.length;
   arrangeVariants(set, layout, gap, columns);
 
   return {
@@ -102,17 +99,11 @@ export const combineAsVariants = async ({ nodeIds, params }: OperationInput) => 
 
 const RESERVED_VARIANT_CHARS = /[=,]/;
 
-const readAxes = (value: unknown, toolName: string): [string, string[]][] => {
-  if (!isRecord(value) || Object.keys(value).length === 0) {
-    throw new Error(`${toolName}: axes must map each variant property to its values`);
-  }
-  return Object.entries(value).map(([axis, raw]) => {
+/** Rules Figma's variant names need beyond what the schema checks. */
+const readAxes = (axes: Record<string, string[]>, toolName: string): [string, string[]][] =>
+  Object.entries(axes).map(([axis, values]): [string, string[]] => {
     if (!axis.trim() || RESERVED_VARIANT_CHARS.test(axis)) {
       throw new Error(`${toolName}: axis "${axis}" must be non-empty without "=" or ","`);
-    }
-    const values = readStringList(raw, `axes.${axis}`, toolName);
-    if (values.length === 0) {
-      throw new Error(`${toolName}: axes.${axis} needs at least one value`);
     }
     if (new Set(values).size !== values.length) {
       throw new Error(`${toolName}: axes.${axis} lists a value more than once`);
@@ -123,7 +114,6 @@ const readAxes = (value: unknown, toolName: string): [string, string[]][] => {
     }
     return [axis, values];
   });
-};
 
 /** Every combination of axis values, with the first axis varying fastest. */
 export const variantCombinations = (axes: [string, string[]][]): Record<string, string>[] => {
@@ -145,7 +135,10 @@ const variantName = (combination: Record<string, string>) =>
     .map(([axis, value]) => `${axis}=${value}`)
     .join(", ");
 
-export const createVariantMatrix = async ({ nodeIds, params }: OperationInput) => {
+export const createVariantMatrix = async ({
+  nodeIds,
+  params,
+}: OperationInput<"create_variant_matrix">) => {
   const toolName = "create_variant_matrix";
   requireFigmaDesign(toolName);
   const baseId = nodeIds[0];
@@ -190,9 +183,9 @@ export const createVariantMatrix = async ({ nodeIds, params }: OperationInput) =
     base.name = baseName;
     throw error;
   }
-  set.name = typeof params.name === "string" ? params.name : baseName;
+  set.name = params.name ?? baseName;
 
-  const gap = readGap(params.gap);
+  const gap = params.gap ?? DEFAULT_VARIANT_GAP;
   const columns = axes[0][1].length;
   arrangeVariants(set, "GRID", gap, columns);
 

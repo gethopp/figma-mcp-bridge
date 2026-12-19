@@ -4,11 +4,6 @@ import { getSceneNodeById } from "../figma/lookup";
 import { appendToParentIfProvided, positionNode } from "../figma/placement";
 import type { OperationInput } from "../registry";
 
-const SCALE_MODES: readonly ImagePaint["scaleMode"][] = ["FILL", "FIT", "CROP", "TILE"];
-
-const isScaleMode = (value: unknown): value is ImagePaint["scaleMode"] =>
-  SCALE_MODES.some((mode) => mode === value);
-
 const decodeBase64ToBytes = (base64: string): Uint8Array => {
   try {
     return figma.base64Decode(base64);
@@ -17,30 +12,26 @@ const decodeBase64ToBytes = (base64: string): Uint8Array => {
   }
 };
 
-export const createImage = async ({ params }: OperationInput) => {
-  if (typeof params.imageBase64 !== "string" || params.imageBase64.length === 0) {
-    throw new Error("imageBase64 is required for create_image");
-  }
-
+export const createImage = async ({ params }: OperationInput<"create_image">) => {
   const image = figma.createImage(decodeBase64ToBytes(params.imageBase64));
   const imageSize = await image.getSizeAsync();
   const node = figma.createRectangle();
 
-  if (typeof params.name === "string") {
+  if (params.name !== undefined) {
     node.name = params.name;
   }
 
   const aspectRatio = imageSize.width / imageSize.height;
   const width =
-    typeof params.width === "number"
+    params.width !== undefined
       ? params.width
-      : typeof params.height === "number"
+      : params.height !== undefined
         ? params.height * aspectRatio
         : imageSize.width;
   const height =
-    typeof params.height === "number"
+    params.height !== undefined
       ? params.height
-      : typeof params.width === "number"
+      : params.width !== undefined
         ? params.width / aspectRatio
         : imageSize.height;
 
@@ -49,11 +40,11 @@ export const createImage = async ({ params }: OperationInput) => {
     {
       type: "IMAGE",
       imageHash: image.hash,
-      scaleMode: params.scaleMode === "FIT" ? "FIT" : "FILL",
+      scaleMode: params.scaleMode ?? "FILL",
     },
   ];
 
-  if (typeof params.cornerRadius === "number") {
+  if (params.cornerRadius !== undefined) {
     node.cornerRadius = params.cornerRadius;
   }
 
@@ -72,15 +63,9 @@ export const createImage = async ({ params }: OperationInput) => {
   };
 };
 
-export const setImageFill = async ({ nodeIds, params }: OperationInput) => {
+export const setImageFill = async ({ nodeIds, params }: OperationInput<"set_image_fill">) => {
   const toolName = "set_image_fill";
-  if (typeof params.imageBase64 !== "string" || params.imageBase64.length === 0) {
-    throw new Error(`imageBase64 is required for ${toolName}`);
-  }
   const scaleMode = params.scaleMode ?? "FILL";
-  if (!isScaleMode(scaleMode)) {
-    throw new Error(`${toolName}: scaleMode must be one of ${SCALE_MODES.join(", ")}`);
-  }
   if (nodeIds.length === 0) {
     throw new Error(`nodeIds is required for ${toolName}`);
   }

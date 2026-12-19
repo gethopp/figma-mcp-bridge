@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import type { OperationInput } from "../registry";
 import { setReactions } from "./reactions";
+
+type Reaction = OperationInput<"set_reactions">["params"]["reactions"][number];
+type Action = Reaction["actions"][number];
 
 type FakeNode = { id: string; type: string; name: string; parent: FakeNode | null };
 
@@ -16,7 +20,10 @@ const add = (id: string, type: string, parent: FakeNode | null) => {
   return node;
 };
 
-const navigate = (destinationId: string, navigation = "NAVIGATE") => ({
+const navigate = (
+  destinationId: string,
+  navigation: "NAVIGATE" | "CHANGE_TO" = "NAVIGATE"
+): Action => ({
   type: "NODE",
   destinationId,
   navigation,
@@ -52,7 +59,7 @@ afterEach(() => {
 });
 
 test("writes reactions read back from get_prototype_connections without the resolved fields", async () => {
-  const reactions = [
+  const reactions: Reaction[] = [
     {
       trigger: { type: "ON_CLICK" },
       actions: [{ ...navigate("1:1"), destination: { status: "resolved", id: "1:1" } }],
@@ -67,13 +74,15 @@ test("writes reactions read back from get_prototype_connections without the reso
 });
 
 test("accepts CHANGE_TO to a variant", async () => {
-  const reactions = [{ trigger: { type: "ON_HOVER" }, actions: [navigate("2:1", "CHANGE_TO")] }];
+  const reactions: Reaction[] = [
+    { trigger: { type: "ON_HOVER" }, actions: [navigate("2:1", "CHANGE_TO")] },
+  ];
   await setReactions({ nodeIds: ["3:1"], params: { reactions } });
   expect(source.reactions).toEqual(reactions);
 });
 
 test("rejects missing destinations and CHANGE_TO to a non-variant before writing", async () => {
-  const write = (action: unknown) =>
+  const write = (action: Action) =>
     setReactions({
       nodeIds: ["3:1"],
       params: { reactions: [{ trigger: { type: "ON_CLICK" }, actions: [action] }] },
@@ -89,7 +98,7 @@ test("rejects missing destinations and CHANGE_TO to a non-variant before writing
 
 test("adds the node and a hint to Figma's validation error", async () => {
   rejectWith = new Error('Property "reactions" failed validation');
-  const reactions = [{ trigger: { type: "ON_CLICK" }, actions: [navigate("1:1")] }];
+  const reactions: Reaction[] = [{ trigger: { type: "ON_CLICK" }, actions: [navigate("1:1")] }];
   await expect(setReactions({ nodeIds: ["3:1"], params: { reactions } })).rejects.toThrow(
     'set_reactions on 3:1: Property "reactions" failed validation. Figma rejects unknown keys'
   );

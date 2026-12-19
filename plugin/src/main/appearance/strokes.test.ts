@@ -46,7 +46,4 @@ test("rejects per-side weights on nodes without them", async () => {
   await expect(
     setStrokeProperties({ nodeIds: ["1:2"], params: { strokeTopWeight: 2 } })
   ).rejects.toThrow("Node does not support per-side stroke weights: 1:2 (LINE)");
-  await expect(
-    setStrokeProperties({ nodeIds: ["1:1"], params: { strokeTopWeight: -1 } })
-  ).rejects.toThrow("strokeTopWeight must be a non-negative number");
 });

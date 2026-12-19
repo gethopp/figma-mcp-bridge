@@ -12,15 +12,12 @@ const countLayers = (layer: unknown): number => {
   return total;
 };
 
-export const importHtmlLayers = async ({ params }: OperationInput) => {
-  const root = params.layers as { type?: unknown; width?: unknown; height?: unknown } | undefined;
-  if (!root || typeof root !== "object" || typeof root.type !== "string") {
-    throw new Error("layers (an html-figma LayerNode tree) is required for import_html_layers");
-  }
+export const importHtmlLayers = async ({ params }: OperationInput<"import_html_layers">) => {
+  const root = params.layers;
 
   const wrapper = figma.createFrame();
   wrapper.name =
-    typeof params.name === "string" && params.name.length > 0 ? params.name : "imported layers";
+    params.name !== undefined && params.name.length > 0 ? params.name : "imported layers";
   const rootWidth = typeof root.width === "number" ? root.width : 100;
   const rootHeight = typeof root.height === "number" ? root.height : 100;
   wrapper.resize(Math.max(rootWidth, 1), Math.max(rootHeight, 1));

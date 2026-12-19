@@ -1,3 +1,4 @@
+import type { ParamlessToolName, PluginParamsMap, PluginToolName } from "./schema.js";
 import type { BridgeResponse, ConnectedFile, RPCRequest, RPCResponse } from "./types.js";
 
 /**
@@ -6,12 +7,25 @@ import type { BridgeResponse, ConnectedFile, RPCRequest, RPCResponse } from "./t
 export class Follower {
   constructor(private leaderUrl: string) {}
 
-  send(requestType: string, nodeIds?: string[], fileKey?: string): Promise<BridgeResponse> {
-    return this.sendWithParams(requestType, nodeIds, undefined, fileKey);
+  send(
+    requestType: ParamlessToolName,
+    nodeIds?: string[],
+    fileKey?: string
+  ): Promise<BridgeResponse> {
+    return this.request(requestType, nodeIds, undefined, fileKey);
   }
 
-  async sendWithParams(
-    requestType: string,
+  sendWithParams<K extends PluginToolName>(
+    requestType: K,
+    nodeIds: string[] | undefined,
+    params: PluginParamsMap[K],
+    fileKey?: string
+  ): Promise<BridgeResponse> {
+    return this.request(requestType, nodeIds, params, fileKey);
+  }
+
+  private async request(
+    requestType: PluginToolName,
     nodeIds?: string[],
     params?: Record<string, unknown>,
     fileKey?: string

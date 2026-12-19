@@ -1,8 +1,8 @@
 import { parseHexColor } from "../appearance/colors";
 import { buildEffect } from "../appearance/effects";
-import { gradientTransformFromAngle, isGradientPaintType, solidPaint } from "../appearance/paints";
+import { gradientTransformFromAngle, readTransform, solidPaint } from "../appearance/paints";
 import { requireFigmaDesign } from "../figma/editor";
-import { isRecord, readStringList, requireConfirm, requireString } from "../params";
+import { requireConfirm } from "../params";
 import type { OperationInput } from "../registry";
 import { loadFontWithFallback } from "../text/fonts";
 import { resolveTextStyleBindings } from "../variables/bindings";
@@ -17,7 +17,26 @@ import {
 import { createStyleResolver, loadLocalStyles, STYLE_LABELS } from "./resolve";
 import type { LocalStyle, LocalStyleType } from "./resolve";
 
-const VALUE_FIELDS: Record<LocalStyleType, readonly string[]> = {
+type UpdateStyleParams = OperationInput<"update_style">["params"];
+type PaintFields = Pick<UpdateStyleParams, "solid" | "gradient">;
+type SolidInput = NonNullable<PaintFields["solid"]>;
+type GradientInput = NonNullable<PaintFields["gradient"]>;
+type TextStyleFields = Pick<
+  UpdateStyleParams,
+  | "fontFamily"
+  | "fontStyle"
+  | "fontSize"
+  | "lineHeightPx"
+  | "lineHeightPercent"
+  | "letterSpacingPx"
+  | "letterSpacingPercent"
+  | "textCase"
+  | "textDecoration"
+  | "paragraphSpacing"
+  | "bindings"
+>;
+
+const VALUE_FIELDS: Record<LocalStyleType, readonly (keyof UpdateStyleParams)[]> = {
   PAINT: ["solid", "gradient"],
   TEXT: [
     "fontFamily",
@@ -36,70 +55,19 @@ const VALUE_FIELDS: Record<LocalStyleType, readonly string[]> = {
   GRID: [],
 };
 
-const TEXT_CASES: readonly TextCase[] = [
-  "ORIGINAL",
-  "UPPER",
-  "LOWER",
-  "TITLE",
-  "SMALL_CAPS",
-  "SMALL_CAPS_FORCED",
-];
-const TEXT_DECORATIONS: readonly TextDecoration[] = ["NONE", "UNDERLINE", "STRIKETHROUGH"];
-
 const IDENTITY_TRANSFORM: Transform = [
   [1, 0, 0],
   [0, 1, 0],
 ];
 
-const readNumber = (value: unknown, field: string, toolName: string, min?: number) => {
-  if (value === undefined) return undefined;
-  if (typeof value !== "number" || !Number.isFinite(value) || (min !== undefined && value < min)) {
-    const bound = min === undefined ? "" : ` >= ${min}`;
-    throw new Error(`${toolName}: ${field} must be a number${bound}`);
-  }
-  return value;
-};
-
-const readEnum = <T extends string>(
-  value: unknown,
-  options: readonly T[],
-  field: string,
-  toolName: string
-): T | undefined => {
-  if (value === undefined) return undefined;
-  const match = options.find((option) => option === value);
-  if (!match) {
-    throw new Error(`${toolName}: ${field} must be one of ${options.join(", ")}`);
-  }
-  return match;
-};
-
 /** A `{ unit, value }` measurement from a pair of mutually exclusive px/percent fields. */
 const readMeasure = (
-  params: Record<string, unknown>,
-  name: "lineHeight" | "letterSpacing",
-  toolName: string
+  px: number | undefined,
+  percent: number | undefined
 ): { unit: "PIXELS" | "PERCENT"; value: number } | undefined => {
-  const px = readNumber(params[`${name}Px`], `${name}Px`, toolName);
-  const percent = readNumber(params[`${name}Percent`], `${name}Percent`, toolName);
-  if (px !== undefined && percent !== undefined) {
-    throw new Error(`${toolName}: pass ${name}Px or ${name}Percent, not both`);
-  }
   if (px !== undefined) return { unit: "PIXELS", value: px };
   if (percent !== undefined) return { unit: "PERCENT", value: percent };
   return undefined;
-};
-
-const isTransformRow = (row: unknown): row is [number, number, number] =>
-  Array.isArray(row) && row.length === 3 && row.every((entry) => typeof entry === "number");
-
-const readTransform = (value: unknown, toolName: string): Transform | undefined => {
-  if (value === undefined) return undefined;
-  if (Array.isArray(value) && value.length === 2) {
-    const [first, second] = value;
-    if (isTransformRow(first) && isTransformRow(second)) return [first, second];
-  }
-  throw new Error(`${toolName}: gradient.gradientTransform must be [[a,b,tx],[c,d,ty]]`);
 };
 
 /** A COLOR variable and its default-mode color, which Figma needs beside the binding. */
@@ -123,15 +91,12 @@ const variableColor = async (
 };
 
 const buildSolid = async (
-  input: unknown,
+  input: SolidInput,
   toolName: string,
   resolver: VariableResolver
 ): Promise<SolidPaint> => {
-  if (!isRecord(input)) {
-    throw new Error(`${toolName}: solid must be { hex, opacity? } or { variable, opacity? }`);
-  }
-  const opacity = readNumber(input.opacity, "solid.opacity", toolName, 0);
-  if (typeof input.variable === "string") {
+  const { opacity } = input;
+  if (input.variable !== undefined) {
     const { variable, color } = await variableColor(input.variable, "solid", toolName, resolver);
     const paint: SolidPaint = {
       type: "SOLID",
@@ -140,75 +105,52 @@ const buildSolid = async (
     };
     return figma.variables.setBoundVariableForPaint(paint, "color", variable);
   }
-  if (typeof input.hex !== "string") {
+  if (input.hex === undefined) {
     throw new Error(`${toolName}: solid needs a hex color or a variable`);
   }
   return solidPaint(input.hex, opacity);
 };
 
 const buildGradient = async (
-  input: unknown,
+  input: GradientInput,
   toolName: string,
   resolver: VariableResolver
 ): Promise<GradientPaint> => {
-  if (!isRecord(input)) {
-    throw new Error(`${toolName}: gradient must be { type?, stops, angle? | gradientTransform? }`);
-  }
-  const type = input.type ?? "GRADIENT_LINEAR";
-  if (typeof type !== "string" || !isGradientPaintType(type)) {
-    throw new Error(
-      `${toolName}: gradient.type must be GRADIENT_LINEAR, GRADIENT_RADIAL, GRADIENT_ANGULAR or GRADIENT_DIAMOND`
-    );
-  }
-  if (!Array.isArray(input.stops) || input.stops.length < 2) {
-    throw new Error(`${toolName}: gradient.stops needs at least two stops`);
-  }
-  if (input.angle !== undefined && input.gradientTransform !== undefined) {
-    throw new Error(`${toolName}: pass gradient.angle or gradient.gradientTransform, not both`);
-  }
-  const angle = readNumber(input.angle, "gradient.angle", toolName);
-
   const gradientStops = await Promise.all(
-    input.stops.map(async (stop: unknown, i): Promise<ColorStop> => {
+    input.stops.map(async (stop, i): Promise<ColorStop> => {
       const where = `gradient.stops[${i}]`;
-      if (!isRecord(stop) || typeof stop.position !== "number") {
-        throw new Error(`${toolName}: ${where} needs a position between 0 and 1`);
-      }
-      const opacity = readNumber(stop.opacity, `${where}.opacity`, toolName, 0);
-      if (typeof stop.variable === "string") {
+      const { position, opacity } = stop;
+      if (stop.variable !== undefined) {
         const { variable, color } = await variableColor(stop.variable, where, toolName, resolver);
         return {
-          position: stop.position,
+          position,
           color: { ...color, a: opacity ?? color.a },
           boundVariables: { color: figma.variables.createVariableAlias(variable) },
         };
       }
-      if (typeof stop.hex !== "string") {
+      if (stop.hex === undefined) {
         throw new Error(`${toolName}: ${where} needs a hex color or a variable`);
       }
-      return { position: stop.position, color: { ...parseHexColor(stop.hex), a: opacity ?? 1 } };
+      return { position, color: { ...parseHexColor(stop.hex), a: opacity ?? 1 } };
     })
   );
 
   return {
-    type,
+    type: input.type ?? "GRADIENT_LINEAR",
     gradientStops,
     gradientTransform:
-      angle === undefined
-        ? (readTransform(input.gradientTransform, toolName) ?? IDENTITY_TRANSFORM)
-        : gradientTransformFromAngle(angle),
-    opacity: readNumber(input.opacity, "gradient.opacity", toolName, 0) ?? 1,
+      input.angle === undefined
+        ? (readTransform(input.gradientTransform) ?? IDENTITY_TRANSFORM)
+        : gradientTransformFromAngle(input.angle),
+    opacity: input.opacity ?? 1,
   };
 };
 
 const buildPaints = async (
-  params: Record<string, unknown>,
+  params: PaintFields,
   toolName: string,
   resolver: VariableResolver
 ): Promise<Paint[] | undefined> => {
-  if (params.solid !== undefined && params.gradient !== undefined) {
-    throw new Error(`${toolName}: pass solid or gradient, not both`);
-  }
   if (params.solid !== undefined) return [await buildSolid(params.solid, toolName, resolver)];
   if (params.gradient !== undefined) {
     return [await buildGradient(params.gradient, toolName, resolver)];
@@ -216,48 +158,24 @@ const buildPaints = async (
   return undefined;
 };
 
-const buildEffects = (value: unknown, toolName: string): Effect[] => {
-  if (!Array.isArray(value)) {
-    throw new Error(`${toolName}: effects must be an array`);
-  }
-  return value.map((effect: unknown, i) => {
-    if (!isRecord(effect)) throw new Error(`${toolName}: effects[${i}] must be an object`);
-    return buildEffect(effect, i);
-  });
-};
-
 /**
- * Validates text style fields and loads the font before anything is written, so a bad
- * request leaves the file untouched. `current` is the font of the style being updated.
+ * Loads the font before anything is written, so a failed lookup leaves the file
+ * untouched. `current` is the font of the style being updated.
  */
 const planTextStyle = async (
-  params: Record<string, unknown>,
+  params: TextStyleFields,
   toolName: string,
   resolver: VariableResolver,
   current?: FontName
 ) => {
-  const family =
-    params.fontFamily === undefined
-      ? current?.family
-      : requireString(params.fontFamily, "fontFamily", toolName);
-  const fontStyle =
-    params.fontStyle === undefined
-      ? current?.style
-      : requireString(params.fontStyle, "fontStyle", toolName);
+  const family = params.fontFamily ?? current?.family;
+  const fontStyle = params.fontStyle ?? current?.style;
   if (!family || !fontStyle) {
     throw new Error(`fontFamily and fontStyle are required for ${toolName}`);
   }
-  const fontSize = readNumber(params.fontSize, "fontSize", toolName, 1);
-  const lineHeight = readMeasure(params, "lineHeight", toolName);
-  const letterSpacing = readMeasure(params, "letterSpacing", toolName);
-  const textCase = readEnum(params.textCase, TEXT_CASES, "textCase", toolName);
-  const textDecoration = readEnum(
-    params.textDecoration,
-    TEXT_DECORATIONS,
-    "textDecoration",
-    toolName
-  );
-  const paragraphSpacing = readNumber(params.paragraphSpacing, "paragraphSpacing", toolName, 0);
+  const { fontSize, textCase, textDecoration, paragraphSpacing } = params;
+  const lineHeight = readMeasure(params.lineHeightPx, params.lineHeightPercent);
+  const letterSpacing = readMeasure(params.letterSpacingPx, params.letterSpacingPercent);
   const bindings =
     params.bindings === undefined
       ? []
@@ -312,12 +230,12 @@ const finishCreate = async <S extends LocalStyle>(
   toolName: string,
   style: S,
   name: string,
-  description: unknown,
+  description: string | undefined,
   apply: (style: S) => void
 ) => {
   try {
     style.name = name;
-    if (typeof description === "string") style.description = description;
+    if (description !== undefined) style.description = description;
     apply(style);
   } catch (error) {
     style.remove();
@@ -327,10 +245,10 @@ const finishCreate = async <S extends LocalStyle>(
   return { styleId: style.id, type: style.type, ...(await describeStyle(style)) };
 };
 
-export const createPaintStyle = async ({ params }: OperationInput) => {
+export const createPaintStyle = async ({ params }: OperationInput<"create_paint_style">) => {
   const toolName = "create_paint_style";
   requireFigmaDesign(toolName);
-  const name = requireString(params.name, "name", toolName);
+  const { name } = params;
   const paints = await buildPaints(params, toolName, createVariableResolver(toolName));
   if (!paints) {
     throw new Error(`solid or gradient is required for ${toolName}`);
@@ -341,13 +259,10 @@ export const createPaintStyle = async ({ params }: OperationInput) => {
   });
 };
 
-export const createTextStyle = async ({ params }: OperationInput) => {
+export const createTextStyle = async ({ params }: OperationInput<"create_text_style">) => {
   const toolName = "create_text_style";
   requireFigmaDesign(toolName);
-  const name = requireString(params.name, "name", toolName);
-  if (params.fontSize === undefined) {
-    throw new Error(`fontSize is required for ${toolName}`);
-  }
+  const { name } = params;
   await requireUniqueName(name, "TEXT", toolName);
   const plan = await planTextStyle(params, toolName, createVariableResolver(toolName));
   const created = await finishCreate(
@@ -360,24 +275,21 @@ export const createTextStyle = async ({ params }: OperationInput) => {
   return { ...created, ...(plan.fontFallback ? { fontFallback: plan.fontFallback } : {}) };
 };
 
-export const createEffectStyle = async ({ params }: OperationInput) => {
+export const createEffectStyle = async ({ params }: OperationInput<"create_effect_style">) => {
   const toolName = "create_effect_style";
   requireFigmaDesign(toolName);
-  const name = requireString(params.name, "name", toolName);
-  const effects = buildEffects(params.effects, toolName);
-  if (effects.length === 0) {
-    throw new Error(`${toolName}: effects needs at least one effect`);
-  }
+  const { name } = params;
+  const effects = params.effects.map(buildEffect);
   await requireUniqueName(name, "EFFECT", toolName);
   return finishCreate(toolName, figma.createEffectStyle(), name, params.description, (style) => {
     style.effects = effects;
   });
 };
 
-export const updateStyle = async ({ params }: OperationInput) => {
+export const updateStyle = async ({ params }: OperationInput<"update_style">) => {
   const toolName = "update_style";
   requireFigmaDesign(toolName);
-  const style = await createStyleResolver(toolName)(requireString(params.style, "style", toolName));
+  const style = await createStyleResolver(toolName)(params.style);
 
   const misplaced = Object.values(VALUE_FIELDS)
     .flat()
@@ -387,7 +299,7 @@ export const updateStyle = async ({ params }: OperationInput) => {
       `${toolName}: ${misplaced.join(", ")} cannot be set on ${STYLE_LABELS[style.type]} "${style.name}"`
     );
   }
-  const name = params.name === undefined ? undefined : requireString(params.name, "name", toolName);
+  const { name } = params;
   if (name !== undefined && name !== style.name) {
     await requireUniqueName(name, style.type, toolName);
   }
@@ -410,13 +322,13 @@ export const updateStyle = async ({ params }: OperationInput) => {
       break;
     }
     case "EFFECT":
-      if (params.effects !== undefined) style.effects = buildEffects(params.effects, toolName);
+      if (params.effects !== undefined) style.effects = params.effects.map(buildEffect);
       break;
     case "GRID":
       break;
   }
   if (name !== undefined) style.name = name;
-  if (typeof params.description === "string") style.description = params.description;
+  if (params.description !== undefined) style.description = params.description;
 
   return {
     styleId: style.id,
@@ -428,16 +340,12 @@ export const updateStyle = async ({ params }: OperationInput) => {
   };
 };
 
-export const deleteStyles = async ({ params }: OperationInput) => {
+export const deleteStyles = async ({ params }: OperationInput<"delete_styles">) => {
   const toolName = "delete_styles";
   requireFigmaDesign(toolName);
   requireConfirm(params, toolName);
-  const refs = readStringList(params.styles, "styles", toolName);
-  if (refs.length === 0) {
-    throw new Error(`styles is required for ${toolName}`);
-  }
   const resolve = createStyleResolver(toolName);
-  const resolved = await Promise.all(refs.map((ref) => resolve(ref)));
+  const resolved = await Promise.all(params.styles.map((ref) => resolve(ref)));
   const styles = [...new Map(resolved.map((style) => [style.id, style])).values()];
   const deleted = styles.map(({ id, name, type }) => ({ id, name, type }));
   for (const style of styles) style.remove();

@@ -4,7 +4,7 @@ import type { Duplex } from "node:stream";
 import { Bridge } from "./bridge.js";
 import { validateRpc } from "./schema.js";
 import { executeSaveScreenshots, isRunScriptEnabled } from "./tools.js";
-import type { ExportFormat } from "./tools.js";
+import type { ScreenshotSender } from "./tools.js";
 import type { RPCRequest, RPCResponse } from "./types.js";
 import { VERSION } from "./version.js";
 
@@ -122,7 +122,7 @@ export class Leader {
         }
 
         const validation = validateRpc(rpcReq.tool, rpcReq.nodeIds, rpcReq.params);
-        if (validation.error) {
+        if (validation.error !== null) {
           this.sendJSON(res, 400, { error: validation.error });
           return;
         }
@@ -130,36 +130,26 @@ export class Leader {
         // Forward the schema's output, not the caller's raw object: schemas may
         // normalise input (e.g. the create_* field aliases), and the plugin only
         // understands the canonical spelling.
-        const validatedParams = validation.params ?? rpcReq.params;
+        const { request } = validation;
         const fileKey = rpcReq.fileKey;
 
         // Currently the only tool that is not forwarded to the plugin is save_screenshots
         // If more are added we need to refactor to a better abstraction.
-        if (rpcReq.tool === "save_screenshots") {
-          const params = validatedParams ?? {};
-          // Create a sender bound to the specific fileKey
-          const sender = {
-            sendWithParams: (
-              requestType: string,
-              nodeIds?: string[],
-              sendParams?: Record<string, unknown>
-            ) => this.bridge.sendWithParams(requestType, nodeIds, sendParams, fileKey),
+        if (request.tool === "save_screenshots") {
+          const { items, format, scale, clip } = request.params;
+          const sender: ScreenshotSender = {
+            sendWithParams: (requestType, nodeIds, sendParams) =>
+              this.bridge.sendWithParams(requestType, nodeIds, sendParams, fileKey),
           };
-          const result = await executeSaveScreenshots(
-            sender,
-            params.items as Parameters<typeof executeSaveScreenshots>[1],
-            params.format as ExportFormat | undefined,
-            params.scale as number | undefined,
-            params.clip as boolean | undefined
-          );
+          const result = await executeSaveScreenshots(sender, items, format, scale, clip);
           this.sendJSON(res, 200, { data: result });
           return;
         }
 
         const resp = await this.bridge.sendWithParams(
-          rpcReq.tool,
+          request.tool,
           rpcReq.nodeIds,
-          validatedParams,
+          request.params,
           fileKey
         );
 

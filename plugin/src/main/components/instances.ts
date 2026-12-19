@@ -2,20 +2,12 @@ import { runBatch } from "../batch";
 import { requireFigmaDesign } from "../figma/editor";
 import { getSceneNodeById } from "../figma/lookup";
 import { appendToParentIfProvided, positionNode } from "../figma/placement";
-import { isRecord } from "../params";
 import type { OperationInput } from "../registry";
 import { resolvePropertyKey } from "./properties";
 import { serializeComponentProperties } from "./serialize";
 import { variantAxes } from "./variants";
 
 type PropertyValues = Record<string, string | boolean>;
-
-const readPropertyInput = (value: unknown, field: string, toolName: string) => {
-  if (!isRecord(value)) {
-    throw new Error(`${toolName}: ${field} must map property names to values`);
-  }
-  return value;
-};
 
 type VariantAxes = ReturnType<typeof variantAxes>;
 
@@ -29,12 +21,12 @@ const describeOptions = (axes: VariantAxes) =>
     .join("; ");
 
 /** Picks the variant of `set` matching every `axis: value` pair. */
-const pickVariant = (set: ComponentSetNode, variant: Record<string, unknown>, toolName: string) => {
+const pickVariant = (set: ComponentSetNode, variant: Record<string, string>, toolName: string) => {
   const axes = variantAxes(set);
   for (const [axis, value] of Object.entries(variant)) {
     if (!axes[axis]?.some((option) => option === value)) {
       throw new Error(
-        `${toolName}: "${set.name}" has no variant ${axis}=${String(value)}. Variants: ${describeOptions(axes)}`
+        `${toolName}: "${set.name}" has no variant ${axis}=${value}. Variants: ${describeOptions(axes)}`
       );
     }
   }
@@ -51,16 +43,18 @@ const pickVariant = (set: ComponentSetNode, variant: Record<string, unknown>, to
   return match;
 };
 
-const resolveComponent = async (nodeIds: string[], variant: unknown, toolName: string) => {
+const resolveComponent = async (
+  nodeIds: string[],
+  variant: Record<string, string> | undefined,
+  toolName: string
+) => {
   const componentId = nodeIds[0];
   if (!componentId) {
     throw new Error(`componentId is required for ${toolName}`);
   }
   const node = await getSceneNodeById(componentId);
   if (node.type === "COMPONENT_SET") {
-    return variant === undefined
-      ? node.defaultVariant
-      : pickVariant(node, readPropertyInput(variant, "variant", toolName), toolName);
+    return variant === undefined ? node.defaultVariant : pickVariant(node, variant, toolName);
   }
   if (node.type !== "COMPONENT") {
     throw new Error(
@@ -81,7 +75,7 @@ const resolveComponent = async (nodeIds: string[], variant: unknown, toolName: s
  */
 const resolvePropertyValues = async (
   instance: InstanceNode,
-  input: Record<string, unknown>,
+  input: PropertyValues,
   toolName: string
 ): Promise<PropertyValues> => {
   const current = instance.componentProperties;
@@ -115,7 +109,7 @@ const resolvePropertyValues = async (
       default:
         throw new Error(`${where} has type ${type}, which this tool cannot set`);
     }
-    if (typeof value === "string" || typeof value === "boolean") resolved[key] = value;
+    resolved[key] = value;
   }
   return resolved;
 };
@@ -131,20 +125,17 @@ const applyProperties = (instance: InstanceNode, values: PropertyValues, toolNam
   }
 };
 
-export const createInstance = async ({ nodeIds, params }: OperationInput) => {
+export const createInstance = async ({ nodeIds, params }: OperationInput<"create_instance">) => {
   const toolName = "create_instance";
   requireFigmaDesign(toolName);
   const component = await resolveComponent(nodeIds, params.variant, toolName);
-  const properties =
-    params.properties === undefined
-      ? undefined
-      : readPropertyInput(params.properties, "properties", toolName);
+  const { properties } = params;
 
   const instance = component.createInstance();
   try {
     await appendToParentIfProvided(instance, params.parentId);
     positionNode(instance, params.x, params.y);
-    if (typeof params.name === "string") instance.name = params.name;
+    if (params.name !== undefined) instance.name = params.name;
     if (properties) {
       applyProperties(
         instance,
@@ -171,13 +162,13 @@ export const createInstance = async ({ nodeIds, params }: OperationInput) => {
   };
 };
 
-export const setInstanceProperties = async ({ nodeIds, params }: OperationInput) => {
+export const setInstanceProperties = async ({
+  nodeIds,
+  params,
+}: OperationInput<"set_instance_properties">) => {
   const toolName = "set_instance_properties";
   requireFigmaDesign(toolName);
-  const input = readPropertyInput(params.properties, "properties", toolName);
-  if (Object.keys(input).length === 0) {
-    throw new Error(`${toolName}: properties must contain at least one property`);
-  }
+  const input = params.properties;
 
   return runBatch(toolName, nodeIds, async (nodeId) => {
     const node = await getSceneNodeById(nodeId);

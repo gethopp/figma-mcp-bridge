@@ -2,19 +2,19 @@ import { applySolidPaint } from "../appearance/fills";
 import { appendToParentIfProvided, positionNode } from "../figma/placement";
 import type { OperationInput } from "../registry";
 
-export const createFrame = async ({ params }: OperationInput) => {
+export const createFrame = async ({ params }: OperationInput<"create_frame">) => {
   const frame = figma.createFrame();
 
-  if (typeof params.name === "string") {
+  if (params.name !== undefined) {
     frame.name = params.name;
   }
 
-  const width = typeof params.width === "number" ? params.width : 100;
-  const height = typeof params.height === "number" ? params.height : 100;
+  const width = params.width ?? 100;
+  const height = params.height ?? 100;
   frame.resize(width, height);
 
-  if (typeof params.fillHex === "string") {
-    const fillOpacity = typeof params.fillOpacity === "number" ? params.fillOpacity : undefined;
+  if (params.fillHex !== undefined) {
+    const fillOpacity = params.fillOpacity;
     applySolidPaint(frame, params.fillHex, fillOpacity);
   }
 
@@ -32,23 +32,23 @@ export const createFrame = async ({ params }: OperationInput) => {
   };
 };
 
-export const createSection = async ({ params }: OperationInput) => {
+export const createSection = async ({ params }: OperationInput<"create_section">) => {
   const section = figma.createSection();
 
-  if (typeof params.name === "string") {
+  if (params.name !== undefined) {
     section.name = params.name;
   }
 
-  const width = typeof params.width === "number" ? params.width : 100;
-  const height = typeof params.height === "number" ? params.height : 100;
+  const width = params.width ?? 100;
+  const height = params.height ?? 100;
   section.resize(Math.max(width, 0.01), Math.max(height, 0.01));
 
-  if (typeof params.fillHex === "string") {
-    const fillOpacity = typeof params.fillOpacity === "number" ? params.fillOpacity : undefined;
+  if (params.fillHex !== undefined) {
+    const fillOpacity = params.fillOpacity;
     applySolidPaint(section, params.fillHex, fillOpacity);
   }
 
-  if (typeof params.sectionContentsHidden === "boolean") {
+  if (params.sectionContentsHidden !== undefined) {
     section.sectionContentsHidden = params.sectionContentsHidden;
   }
 

@@ -7,6 +7,7 @@ import path from "node:path";
 import { useAgent } from "request-filtering-agent";
 import type { z } from "zod";
 import type { Node } from "./node.js";
+import type { PluginParamsMap } from "./schema.js";
 import {
   createFrameInput,
   createImageInput,
@@ -92,9 +93,9 @@ export function isRunScriptEnabled(): boolean {
 
 export interface ScreenshotSender {
   sendWithParams(
-    requestType: string,
-    nodeIds?: string[],
-    params?: Record<string, unknown>
+    requestType: "get_screenshot",
+    nodeIds: string[],
+    params: PluginParamsMap["get_screenshot"]
   ): Promise<BridgeResponse>;
 }
 
@@ -249,7 +250,7 @@ export function registerTools(server: McpServer, node: Node, port: number): void
     "Get the design context for the current selection or page. Returns a summarized tree structure optimized for understanding the current design context. Works in both Figma and FigJam. When multiple files are connected, specify fileKey.",
     toolInputSchemas.get_design_context.shape,
     async ({ depth, fileKey }): Promise<ToolResult> => {
-      const params: Record<string, unknown> = {};
+      const params: PluginParamsMap["get_design_context"] = {};
       if (depth !== undefined && depth > 0) {
         params.depth = depth;
       }
@@ -273,7 +274,7 @@ export function registerTools(server: McpServer, node: Node, port: number): void
     "Export a screenshot of the selected nodes or specific nodes by ID. Returns base64-encoded image data; width/height are the node's size, not the image's. Works in both Figma and FigJam. When multiple files are connected, specify fileKey.",
     toolInputSchemas.get_screenshot.shape,
     async ({ nodeIds, format, scale, clip, fileKey }): Promise<ToolResult> => {
-      const params: Record<string, unknown> = {};
+      const params: PluginParamsMap["get_screenshot"] = {};
       if (format) params.format = format;
       if (scale !== undefined && scale > 0) params.scale = scale;
       if (clip !== undefined) params.clip = clip;
@@ -974,9 +975,7 @@ export function registerTools(server: McpServer, node: Node, port: number): void
     "Duplicate one or more nodes in place. The duplicates remain under the same parent as the originals. Works in both Figma and FigJam. When multiple files are connected, specify fileKey.",
     toolInputSchemas.duplicate_nodes.shape,
     async ({ nodeIds, fileKey }): Promise<ToolResult> => {
-      return renderResponse(() =>
-        node.sendWithParams("duplicate_nodes", nodeIds, undefined, fileKey)
-      );
+      return renderResponse(() => node.send("duplicate_nodes", nodeIds, fileKey));
     }
   );
 
@@ -1007,9 +1006,7 @@ export function registerTools(server: McpServer, node: Node, port: number): void
     "Space three or more nodes with equal horizontal gaps, keeping the leftmost and rightmost nodes fixed. Works in both Figma and FigJam. When multiple files are connected, specify fileKey.",
     distributeInput.shape,
     async ({ nodeIds, fileKey }): Promise<ToolResult> => {
-      return renderResponse(() =>
-        node.sendWithParams("distribute_horizontally", nodeIds, undefined, fileKey)
-      );
+      return renderResponse(() => node.send("distribute_horizontally", nodeIds, fileKey));
     }
   );
 
@@ -1018,9 +1015,7 @@ export function registerTools(server: McpServer, node: Node, port: number): void
     "Space three or more nodes with equal vertical gaps, keeping the topmost and bottommost nodes fixed. Works in both Figma and FigJam. When multiple files are connected, specify fileKey.",
     distributeInput.shape,
     async ({ nodeIds, fileKey }): Promise<ToolResult> => {
-      return renderResponse(() =>
-        node.sendWithParams("distribute_vertically", nodeIds, undefined, fileKey)
-      );
+      return renderResponse(() => node.send("distribute_vertically", nodeIds, fileKey));
     }
   );
 
@@ -1082,9 +1077,7 @@ export function registerTools(server: McpServer, node: Node, port: number): void
     "Ungroup a group or frame — its children move up to its parent and the wrapper is removed. Returns the IDs of the orphaned children in their new parent.",
     ungroupNodeInput.shape,
     async ({ nodeId, fileKey }): Promise<ToolResult> => {
-      return renderResponse(() =>
-        node.sendWithParams("ungroup_node", [nodeId], undefined, fileKey)
-      );
+      return renderResponse(() => node.send("ungroup_node", [nodeId], fileKey));
     }
   );
 
@@ -1105,9 +1098,7 @@ export function registerTools(server: McpServer, node: Node, port: number): void
     "Set the current page selection to a list of node IDs. Pass an empty array to clear the selection. Works in Figma design editor, Dev Mode, and FigJam.",
     setSelectionInput.shape,
     async ({ nodeIds, fileKey }): Promise<ToolResult> => {
-      return renderResponse(() =>
-        node.sendWithParams("set_selection", nodeIds, undefined, fileKey)
-      );
+      return renderResponse(() => node.send("set_selection", nodeIds, fileKey));
     }
   );
 
@@ -1116,9 +1107,7 @@ export function registerTools(server: McpServer, node: Node, port: number): void
     "Scroll and zoom the Figma/FigJam viewport so the given nodes are framed in view. Works in Figma design editor, Dev Mode, and FigJam.",
     scrollAndZoomIntoViewInput.shape,
     async ({ nodeIds, fileKey }): Promise<ToolResult> => {
-      return renderResponse(() =>
-        node.sendWithParams("scroll_and_zoom_into_view", nodeIds, undefined, fileKey)
-      );
+      return renderResponse(() => node.send("scroll_and_zoom_into_view", nodeIds, fileKey));
     }
   );
 
@@ -1528,7 +1517,7 @@ const MAX_LAYERS_JSON_BYTES = 16 * 1024 * 1024;
 async function loadLayersJson(
   source: string,
   workspaceRoot: string
-): Promise<Record<string, unknown>> {
+): Promise<PluginParamsMap["import_html_layers"]["layers"]> {
   const resolvedRoot = await realpath(path.resolve(workspaceRoot));
   const lexicalPath = path.resolve(resolvedRoot, source);
   // Resolve symlinks before the containment check — a workspace-local symlink
@@ -1564,17 +1553,19 @@ async function loadLayersJson(
   }
   // htmlToFigma() returns a single root LayerNode; tolerate a one-element array.
   const root = Array.isArray(parsed) ? parsed[0] : parsed;
-  if (!root || typeof root !== "object" || typeof (root as { type?: unknown }).type !== "string") {
+  const type = root && typeof root === "object" ? (root as { type?: unknown }).type : undefined;
+  if (typeof type !== "string" || type.length === 0) {
     throw new Error(
       "Layers JSON must be an html-figma LayerNode tree (object with a `type` field)"
     );
   }
-  return root as Record<string, unknown>;
+  return root as PluginParamsMap["import_html_layers"]["layers"];
 }
 
 async function loadImageSourceAsBase64(source: string, workspaceRoot: string): Promise<string> {
   if (/^https?:\/\//i.test(source)) {
     const bytes = await fetchImageBytes(source);
+    if (bytes.length === 0) throw new Error(`Image source is empty: ${source}`);
     return bytes.toString("base64");
   }
 
@@ -1593,6 +1584,7 @@ async function loadImageSourceAsBase64(source: string, workspaceRoot: string): P
     );
   }
   const bytes = await readFile(resolvedPath);
+  if (bytes.length === 0) throw new Error(`Image source is empty: ${source}`);
   if (bytes.length > MAX_IMAGE_BYTES) {
     throw new Error(`Image exceeds ${MAX_IMAGE_BYTES} bytes`);
   }
@@ -1817,7 +1809,7 @@ async function saveScreenshotItemToFile(
     const resolvedScale = resolveScale(item.scale, defaultScale);
     const resolvedClip = item.clip ?? defaultClip;
 
-    const params: Record<string, unknown> = { format: resolvedFormat };
+    const params: PluginParamsMap["get_screenshot"] = { format: resolvedFormat };
     if (resolvedScale !== undefined) {
       params.scale = resolvedScale;
     }

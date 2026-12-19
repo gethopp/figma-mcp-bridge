@@ -1,6 +1,7 @@
 import { WebSocketServer, WebSocket } from "ws";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
+import type { ParamlessToolName, PluginParamsMap, PluginToolName } from "./schema.js";
 import type { BridgeRequest, BridgeResponse, ConnectedFile } from "./types.js";
 
 interface PendingRequest {
@@ -169,12 +170,25 @@ export class Bridge {
     }));
   }
 
-  send(requestType: string, nodeIds?: string[], fileKey?: string): Promise<BridgeResponse> {
-    return this.sendWithParams(requestType, nodeIds, undefined, fileKey);
+  send(
+    requestType: ParamlessToolName,
+    nodeIds?: string[],
+    fileKey?: string
+  ): Promise<BridgeResponse> {
+    return this.request(requestType, nodeIds, undefined, fileKey);
   }
 
-  sendWithParams(
-    requestType: string,
+  sendWithParams<K extends PluginToolName>(
+    requestType: K,
+    nodeIds: string[] | undefined,
+    params: PluginParamsMap[K],
+    fileKey?: string
+  ): Promise<BridgeResponse> {
+    return this.request(requestType, nodeIds, params, fileKey);
+  }
+
+  private request(
+    requestType: PluginToolName,
     nodeIds?: string[],
     params?: Record<string, unknown>,
     fileKey?: string

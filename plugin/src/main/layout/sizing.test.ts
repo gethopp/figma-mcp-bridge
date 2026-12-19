@@ -76,13 +76,7 @@ test("explains Figma's HUG and FILL rules per node", async () => {
   });
 });
 
-test("requires an axis and is not available in FigJam", async () => {
-  await expect(setLayoutSizing({ nodeIds: ["1:1"], params: {} })).rejects.toThrow(
-    "set_layout_sizing: pass horizontal, vertical or both"
-  );
-  await expect(
-    setLayoutSizing({ nodeIds: ["1:1"], params: { horizontal: "AUTO" } })
-  ).rejects.toThrow("horizontal must be FIXED, HUG or FILL");
+test("is not available in FigJam", async () => {
   Object.assign(globalThis, { figma: { editorType: "figjam" } });
   await expect(
     setLayoutSizing({ nodeIds: ["1:1"], params: { horizontal: "FILL" } })

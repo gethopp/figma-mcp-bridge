@@ -2,34 +2,33 @@ import { solidPaint } from "../appearance/paints";
 import { appendToParentIfProvided, positionNode, resizeNodeIfSupported } from "../figma/placement";
 import type { OperationInput } from "../registry";
 import { ensureFont } from "./fonts";
-import { isTextAlignHorizontal, isTextAutoResize } from "./properties";
 
-export const createText = async ({ params }: OperationInput) => {
+export const createText = async ({ params }: OperationInput<"create_text">) => {
   const text = figma.createText();
 
-  const fontFamily = typeof params.fontFamily === "string" ? params.fontFamily : "Inter";
-  const fontStyle = typeof params.fontStyle === "string" ? params.fontStyle : "Regular";
+  const fontFamily = params.fontFamily ?? "Inter";
+  const fontStyle = params.fontStyle ?? "Regular";
   text.fontName = await ensureFont(fontFamily, fontStyle);
 
-  if (typeof params.name === "string") {
+  if (params.name !== undefined) {
     text.name = params.name;
   }
-  if (typeof params.characters === "string") {
+  if (params.characters !== undefined) {
     text.characters = params.characters;
   }
-  if (typeof params.fontSize === "number") {
+  if (params.fontSize !== undefined) {
     text.fontSize = params.fontSize;
   }
-  if (typeof params.fillHex === "string") {
-    const fillOpacity = typeof params.fillOpacity === "number" ? params.fillOpacity : undefined;
+  if (params.fillHex !== undefined) {
+    const fillOpacity = params.fillOpacity;
     text.fills = [solidPaint(params.fillHex, fillOpacity)];
   }
 
-  if (isTextAlignHorizontal(params.textAlignHorizontal)) {
+  if (params.textAlignHorizontal !== undefined) {
     text.textAlignHorizontal = params.textAlignHorizontal;
   }
 
-  if (isTextAutoResize(params.textAutoResize)) {
+  if (params.textAutoResize !== undefined) {
     text.textAutoResize = params.textAutoResize;
   }
 

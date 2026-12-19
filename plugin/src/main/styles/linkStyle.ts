@@ -1,7 +1,6 @@
 import { runBatch } from "../batch";
 import { requireFigmaDesign } from "../figma/editor";
 import { getSceneNodeById } from "../figma/lookup";
-import { requireString } from "../params";
 import type { OperationInput } from "../registry";
 import { loadFontsForText } from "../text/fonts";
 import { createStyleResolver } from "./resolve";
@@ -82,9 +81,11 @@ const linkStyle = async (nodeId: string, style: LocalStyle, target: LinkTarget) 
 };
 
 /** Links one local style (by id or name) to every node, reporting per-node failures. */
-export const applyLocalStyle = async (
-  toolName: string,
-  { nodeIds, params }: OperationInput,
+export const applyLocalStyle = async <
+  K extends "apply_paint_style" | "apply_text_style" | "apply_effect_style",
+>(
+  toolName: K,
+  { nodeIds, params }: OperationInput<K>,
   type: LocalStyleType,
   target: LinkTarget
 ) => {
@@ -92,13 +93,12 @@ export const applyLocalStyle = async (
   if (nodeIds.length === 0) {
     throw new Error(`nodeIds is required for ${toolName}`);
   }
-  const ref = requireString(params.styleId, "styleId", toolName);
-  const style = await createStyleResolver(toolName)(ref, type);
+  const style = await createStyleResolver(toolName)(params.styleId, type);
   return runBatch(toolName, nodeIds, (nodeId) => linkStyle(nodeId, style, target));
 };
 
-export const applyTextStyle = (input: OperationInput) =>
+export const applyTextStyle = (input: OperationInput<"apply_text_style">) =>
   applyLocalStyle("apply_text_style", input, "TEXT", "text");
 
-export const applyEffectStyle = (input: OperationInput) =>
+export const applyEffectStyle = (input: OperationInput<"apply_effect_style">) =>
   applyLocalStyle("apply_effect_style", input, "EFFECT", "effect");

@@ -19,6 +19,15 @@ const GRADIENT_PAINT_TYPES: readonly GradientPaintType[] = [
 export const isGradientPaintType = (value: string): value is GradientPaintType =>
   GRADIENT_PAINT_TYPES.some((type) => type === value);
 
+const isTransformRow = (row: number[] | undefined): row is [number, number, number] =>
+  row?.length === 3;
+
+/** The schema checks the 2x3 shape; this narrows `number[][]` to Figma's tuple type. */
+export const readTransform = (rows: number[][] | undefined): Transform | undefined => {
+  const [first, second] = rows ?? [];
+  return isTransformRow(first) && isTransformRow(second) ? [first, second] : undefined;
+};
+
 export const buildGradientPaint = (
   paintType: GradientPaintType,
   stops: GradientStopInput[],

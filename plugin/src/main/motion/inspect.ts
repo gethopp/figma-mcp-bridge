@@ -10,7 +10,7 @@ export const getMotionStyles = () => {
   return { styles: motion.figmaAnimationStyles() };
 };
 
-export const getNodeMotion = async ({ nodeIds }: OperationInput) => {
+export const getNodeMotion = async ({ nodeIds }: OperationInput<"get_node_motion">) => {
   requireMotion();
   const nodeId = nodeIds[0];
   if (!nodeId) throw new Error("nodeIds is required for get_node_motion");

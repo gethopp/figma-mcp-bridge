@@ -356,7 +356,7 @@ describe("update_variables", () => {
 describe("delete_variables", () => {
   test("requires confirm: true", async () => {
     await expect(
-      deleteVariables({ nodeIds: [], params: { variables: ["radius/md"] } })
+      deleteVariables({ nodeIds: [], params: { variables: ["radius/md"], confirm: false } })
     ).rejects.toThrow("delete_variables requires confirm: true");
   });
 

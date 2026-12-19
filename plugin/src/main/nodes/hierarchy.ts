@@ -1,16 +1,11 @@
 import { getParentNodeById, getSceneNodeById, supportsChildren } from "../figma/lookup";
 import type { OperationInput } from "../registry";
 
-export const reparentNodes = async ({ nodeIds, params }: OperationInput) => {
+export const reparentNodes = async ({ nodeIds, params }: OperationInput<"reparent_nodes">) => {
   if (nodeIds.length === 0) {
     throw new Error("nodeIds is required for reparent_nodes");
   }
-  const parentId = params.parentId;
-  if (typeof parentId !== "string") {
-    throw new Error("parentId is required for reparent_nodes");
-  }
-
-  const parent = await getParentNodeById(parentId);
+  const parent = await getParentNodeById(params.parentId);
   const moved = [];
 
   for (const nodeId of nodeIds) {
@@ -29,7 +24,7 @@ export const reparentNodes = async ({ nodeIds, params }: OperationInput) => {
   };
 };
 
-export const groupNodes = async ({ nodeIds, params }: OperationInput) => {
+export const groupNodes = async ({ nodeIds, params }: OperationInput<"group_nodes">) => {
   if (nodeIds.length === 0) {
     throw new Error("nodeIds is required for group_nodes");
   }
@@ -37,7 +32,7 @@ export const groupNodes = async ({ nodeIds, params }: OperationInput) => {
   const nodes = await Promise.all(nodeIds.map((nodeId) => getSceneNodeById(nodeId)));
 
   let parent: BaseNode & ChildrenMixin;
-  if (typeof params.parentId === "string") {
+  if (params.parentId !== undefined) {
     parent = await getParentNodeById(params.parentId);
   } else {
     const parents = new Set(nodes.map((n) => n.parent?.id));
@@ -54,7 +49,7 @@ export const groupNodes = async ({ nodeIds, params }: OperationInput) => {
   }
 
   const group = figma.group(nodes, parent);
-  if (typeof params.name === "string") {
+  if (params.name !== undefined) {
     group.name = params.name;
   }
 
@@ -66,7 +61,7 @@ export const groupNodes = async ({ nodeIds, params }: OperationInput) => {
   };
 };
 
-export const ungroupNode = async ({ nodeIds }: OperationInput) => {
+export const ungroupNode = async ({ nodeIds }: OperationInput<"ungroup_node">) => {
   const nodeId = nodeIds[0];
   if (!nodeId) {
     throw new Error("nodeIds is required for ungroup_node");

@@ -1,7 +1,7 @@
 import { getSceneNodeById } from "../figma/lookup";
 import type { OperationInput } from "../registry";
 
-export const fitToContent = async ({ nodeIds, params }: OperationInput) => {
+export const fitToContent = async ({ nodeIds, params }: OperationInput<"fit_to_content">) => {
   const nodeId = nodeIds[0];
   if (!nodeId) {
     throw new Error("nodeIds is required for fit_to_content");
@@ -12,10 +12,7 @@ export const fitToContent = async ({ nodeIds, params }: OperationInput) => {
     throw new Error(`fit_to_content only supports SECTION nodes (got ${node.type}: ${nodeId})`);
   }
 
-  const padding = typeof params.padding === "number" ? params.padding : 0;
-  if (!(padding >= 0)) {
-    throw new Error("padding must be >= 0 for fit_to_content");
-  }
+  const padding = params.padding ?? 0;
 
   const children = node.children;
   if (children.length > 0) {

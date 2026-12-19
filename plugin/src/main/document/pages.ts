@@ -12,10 +12,10 @@ export const getMetadata = () => ({
   })),
 });
 
-export const createPage = async ({ params }: OperationInput) => {
+export const createPage = async ({ params }: OperationInput<"create_page">) => {
   const page = figma.createPage();
 
-  if (typeof params.name === "string") {
+  if (params.name !== undefined) {
     page.name = params.name;
   }
 

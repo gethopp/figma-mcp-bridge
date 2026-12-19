@@ -96,14 +96,11 @@ describe("set_node_constraints", () => {
     expect(first.constraints).toEqual({ horizontal: "MIN", vertical: "MIN" });
   });
 
-  test("rejects nodes outside a frame and invalid values", async () => {
+  test("rejects nodes outside a frame", async () => {
     installFigma([child("2:9", page)]);
     await expect(
       setNodeConstraints({ nodeIds: ["2:9"], params: { horizontal: "MIN" } })
     ).rejects.toThrow("Constraints require a containing frame: 2:9");
-    await expect(
-      setNodeConstraints({ nodeIds: ["2:9"], params: { horizontal: "LEFT" } })
-    ).rejects.toThrow("Invalid horizontal constraint: LEFT");
   });
 
   test("is not available in FigJam", async () => {

@@ -1,3 +1,4 @@
+import type { PluginParamsMap, PluginToolName } from "../../../server/src/schema";
 import { setEffects } from "./appearance/effects";
 import { clearPaints, setGradientFill, setSolidFill } from "./appearance/fills";
 import { setStrokeProperties } from "./appearance/strokes";
@@ -76,14 +77,14 @@ import { getVariableDefs } from "./variables/collections";
  */
 export type Access = "read" | "session" | "write";
 
-export type OperationInput = {
+export type OperationInput<K extends PluginToolName> = {
   nodeIds: string[];
-  params: Record<string, unknown>;
+  params: PluginParamsMap[K];
 };
 
-export type Operation = {
+export type Operation<K extends PluginToolName> = {
   access: Access;
-  run: (input: OperationInput) => unknown;
+  run: (input: OperationInput<K>) => unknown;
 };
 
 export const registry = {
@@ -196,9 +197,7 @@ export const registry = {
 
   // scripting
   run_script: { access: "write", run: runScript },
-} satisfies Record<string, Operation>;
+} satisfies { [K in PluginToolName]: Operation<K> };
 
-export type RequestType = keyof typeof registry;
-
-export const isRequestType = (type: string): type is RequestType =>
+export const isRequestType = (type: string): type is PluginToolName =>
   Object.prototype.hasOwnProperty.call(registry, type);

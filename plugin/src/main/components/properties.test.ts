@@ -227,7 +227,7 @@ describe("delete_component_property", () => {
   test("requires confirm and refuses VARIANT properties", async () => {
     buttonSet.definitions.Type = { type: "VARIANT", defaultValue: "Primary" };
     await expect(
-      deleteComponentProperty({ nodeIds: ["10:0"], params: { property: "Type" } })
+      deleteComponentProperty({ nodeIds: ["10:0"], params: { property: "Type", confirm: false } })
     ).rejects.toThrow("delete_component_property requires confirm: true");
     await expect(
       deleteComponentProperty({ nodeIds: ["10:0"], params: { property: "Type", confirm: true } })

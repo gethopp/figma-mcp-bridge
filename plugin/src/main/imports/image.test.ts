@@ -49,9 +49,6 @@ test("set_image_fill uploads the image once and fills every node with it", async
 });
 
 test("set_image_fill validates its input before decoding", async () => {
-  await expect(
-    setImageFill({ nodeIds: ["1:1"], params: { imageBase64: "AAA", scaleMode: "STRETCH" } })
-  ).rejects.toThrow("set_image_fill: scaleMode must be one of FILL, FIT, CROP, TILE");
   await expect(setImageFill({ nodeIds: ["1:1"], params: { imageBase64: "!" } })).rejects.toThrow(
     "Invalid base64 image payload"
   );

@@ -2,8 +2,8 @@ import { getSceneNodeById } from "../figma/lookup";
 import type { OperationInput } from "../registry";
 
 const distribute =
-  (toolName: "distribute_horizontally" | "distribute_vertically") =>
-  async ({ nodeIds }: OperationInput) => {
+  <K extends "distribute_horizontally" | "distribute_vertically">(toolName: K) =>
+  async ({ nodeIds }: OperationInput<K>) => {
     const horizontal = toolName === "distribute_horizontally";
     if (nodeIds.length < 3) {
       throw new Error(`${toolName} requires at least 3 nodeIds`);
@@ -47,14 +47,11 @@ const distribute =
 export const distributeHorizontally = distribute("distribute_horizontally");
 export const distributeVertically = distribute("distribute_vertically");
 
-export const alignToGrid = async ({ nodeIds, params }: OperationInput) => {
+export const alignToGrid = async ({ nodeIds, params }: OperationInput<"align_to_grid">) => {
   if (nodeIds.length === 0) {
     throw new Error("nodeIds is required for align_to_grid");
   }
-  const gridSize = params.gridSize;
-  if (typeof gridSize !== "number" || !(gridSize > 0)) {
-    throw new Error("gridSize must be a positive number for align_to_grid");
-  }
+  const { gridSize } = params;
 
   const nodes = await Promise.all(nodeIds.map((id) => getSceneNodeById(id)));
   const results = nodes.map((node) => {
@@ -71,19 +68,14 @@ export const alignToGrid = async ({ nodeIds, params }: OperationInput) => {
 };
 
 const placeRelative =
-  (toolName: "place_below" | "place_right_of") =>
-  async ({ nodeIds, params }: OperationInput) => {
+  <K extends "place_below" | "place_right_of">(toolName: K) =>
+  async ({ nodeIds, params }: OperationInput<K>) => {
     const below = toolName === "place_below";
     const nodeId = nodeIds[0];
     if (!nodeId) {
       throw new Error(`nodeIds is required for ${toolName}`);
     }
-    const relativeToId = params.relativeToId;
-    if (typeof relativeToId !== "string") {
-      throw new Error(`relativeToId is required for ${toolName}`);
-    }
-    const gap = typeof params.gap === "number" ? params.gap : 0;
-    const align = params.align === "center" ? "center" : "start";
+    const { relativeToId, gap = 0, align = "start" } = params;
 
     const target = await getSceneNodeById(nodeId);
     const relativeTo = await getSceneNodeById(relativeToId);

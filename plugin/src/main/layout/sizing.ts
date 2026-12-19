@@ -5,19 +5,6 @@ import type { OperationInput } from "../registry";
 
 type LayoutSizing = "FIXED" | "HUG" | "FILL";
 
-const SIZINGS: readonly LayoutSizing[] = ["FIXED", "HUG", "FILL"];
-
-const isLayoutSizing = (value: unknown): value is LayoutSizing =>
-  SIZINGS.some((sizing) => sizing === value);
-
-const readSizing = (value: unknown, axis: string): LayoutSizing | undefined => {
-  if (value === undefined) return undefined;
-  if (!isLayoutSizing(value)) {
-    throw new Error(`set_layout_sizing: ${axis} must be FIXED, HUG or FILL`);
-  }
-  return value;
-};
-
 const isAutoLayout = (node: BaseNode | null) =>
   node !== null && "layoutMode" in node && node.layoutMode !== "NONE";
 
@@ -43,16 +30,12 @@ const requireSizing = (node: SceneNode, sizing: LayoutSizing | undefined, axis: 
   }
 };
 
-export const setLayoutSizing = async ({ nodeIds, params }: OperationInput) => {
+export const setLayoutSizing = async ({ nodeIds, params }: OperationInput<"set_layout_sizing">) => {
   const toolName = "set_layout_sizing";
   if (isFigJam()) {
     throw new Error(`${toolName} is not available in FigJam`);
   }
-  const horizontal = readSizing(params.horizontal, "horizontal");
-  const vertical = readSizing(params.vertical, "vertical");
-  if (horizontal === undefined && vertical === undefined) {
-    throw new Error(`${toolName}: pass horizontal, vertical or both`);
-  }
+  const { horizontal, vertical } = params;
 
   return runBatch(toolName, nodeIds, async (nodeId) => {
     const node = await getSceneNodeById(nodeId);

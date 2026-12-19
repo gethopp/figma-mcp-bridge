@@ -2,7 +2,7 @@ import { isFigJam } from "../figma/editor";
 import { getSceneNodeById } from "../figma/lookup";
 import type { OperationInput } from "../registry";
 
-export const setAutoLayout = async ({ nodeIds, params }: OperationInput) => {
+export const setAutoLayout = async ({ nodeIds, params }: OperationInput<"set_auto_layout">) => {
   if (isFigJam()) {
     throw new Error("set_auto_layout is not available in FigJam");
   }
@@ -20,70 +20,56 @@ export const setAutoLayout = async ({ nodeIds, params }: OperationInput) => {
   }
   const applied: Record<string, unknown> = {};
 
-  if (
-    params.layoutMode === "NONE" ||
-    params.layoutMode === "HORIZONTAL" ||
-    params.layoutMode === "VERTICAL"
-  ) {
+  if (params.layoutMode !== undefined) {
     node.layoutMode = params.layoutMode;
     applied.layoutMode = params.layoutMode;
   }
 
-  if (typeof params.itemSpacing === "number") {
+  if (params.itemSpacing !== undefined) {
     node.itemSpacing = params.itemSpacing;
     applied.itemSpacing = params.itemSpacing;
   }
-  if (typeof params.counterAxisSpacing === "number") {
+  if (params.counterAxisSpacing !== undefined) {
     node.counterAxisSpacing = params.counterAxisSpacing;
     applied.counterAxisSpacing = params.counterAxisSpacing;
   }
 
-  if (typeof params.paddingTop === "number") {
+  if (params.paddingTop !== undefined) {
     node.paddingTop = params.paddingTop;
     applied.paddingTop = params.paddingTop;
   }
-  if (typeof params.paddingRight === "number") {
+  if (params.paddingRight !== undefined) {
     node.paddingRight = params.paddingRight;
     applied.paddingRight = params.paddingRight;
   }
-  if (typeof params.paddingBottom === "number") {
+  if (params.paddingBottom !== undefined) {
     node.paddingBottom = params.paddingBottom;
     applied.paddingBottom = params.paddingBottom;
   }
-  if (typeof params.paddingLeft === "number") {
+  if (params.paddingLeft !== undefined) {
     node.paddingLeft = params.paddingLeft;
     applied.paddingLeft = params.paddingLeft;
   }
 
-  if (
-    params.primaryAxisAlignItems === "MIN" ||
-    params.primaryAxisAlignItems === "MAX" ||
-    params.primaryAxisAlignItems === "CENTER" ||
-    params.primaryAxisAlignItems === "SPACE_BETWEEN"
-  ) {
+  if (params.primaryAxisAlignItems !== undefined) {
     node.primaryAxisAlignItems = params.primaryAxisAlignItems;
     applied.primaryAxisAlignItems = params.primaryAxisAlignItems;
   }
-  if (
-    params.counterAxisAlignItems === "MIN" ||
-    params.counterAxisAlignItems === "MAX" ||
-    params.counterAxisAlignItems === "CENTER" ||
-    params.counterAxisAlignItems === "BASELINE"
-  ) {
+  if (params.counterAxisAlignItems !== undefined) {
     node.counterAxisAlignItems = params.counterAxisAlignItems;
     applied.counterAxisAlignItems = params.counterAxisAlignItems;
   }
 
-  if (params.primaryAxisSizingMode === "FIXED" || params.primaryAxisSizingMode === "AUTO") {
+  if (params.primaryAxisSizingMode !== undefined) {
     node.primaryAxisSizingMode = params.primaryAxisSizingMode;
     applied.primaryAxisSizingMode = params.primaryAxisSizingMode;
   }
-  if (params.counterAxisSizingMode === "FIXED" || params.counterAxisSizingMode === "AUTO") {
+  if (params.counterAxisSizingMode !== undefined) {
     node.counterAxisSizingMode = params.counterAxisSizingMode;
     applied.counterAxisSizingMode = params.counterAxisSizingMode;
   }
 
-  if (params.layoutWrap === "NO_WRAP" || params.layoutWrap === "WRAP") {
+  if (params.layoutWrap !== undefined) {
     node.layoutWrap = params.layoutWrap;
     applied.layoutWrap = params.layoutWrap;
   }

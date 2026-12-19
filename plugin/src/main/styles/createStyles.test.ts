@@ -333,9 +333,9 @@ describe("update_style", () => {
 
 describe("delete_styles", () => {
   test("requires confirm: true", async () => {
-    await expect(deleteStyles({ nodeIds: [], params: { styles: ["Brand"] } })).rejects.toThrow(
-      "delete_styles requires confirm: true"
-    );
+    await expect(
+      deleteStyles({ nodeIds: [], params: { styles: ["Brand"], confirm: false } })
+    ).rejects.toThrow("delete_styles requires confirm: true");
   });
 
   test("deletes styles by id or name, once each", async () => {

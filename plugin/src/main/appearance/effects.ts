@@ -2,45 +2,33 @@ import { getSceneNodeById } from "../figma/lookup";
 import type { OperationInput } from "../registry";
 import { parseHexColor, toHex } from "./colors";
 
-export const buildEffect = (raw: Record<string, unknown>, i: number): Effect => {
-  const type = raw.type;
-  if (type === "DROP_SHADOW" || type === "INNER_SHADOW") {
-    if (typeof raw.color !== "string") {
-      throw new Error(`effects[${i}].color must be a hex string`);
-    }
-    const offset = raw.offset as { x?: unknown; y?: unknown } | undefined;
-    if (!offset || typeof offset.x !== "number" || typeof offset.y !== "number") {
-      throw new Error(`effects[${i}].offset must be {x,y} numbers`);
-    }
-    if (typeof raw.radius !== "number") {
-      throw new Error(`effects[${i}].radius must be a number`);
-    }
-    const rgb = parseHexColor(raw.color);
-    const alpha = typeof raw.opacity === "number" ? raw.opacity : 1;
-    return {
-      type,
-      color: { r: rgb.r, g: rgb.g, b: rgb.b, a: alpha },
-      offset: { x: offset.x, y: offset.y },
-      radius: raw.radius,
-      spread: typeof raw.spread === "number" ? raw.spread : 0,
-      visible: raw.visible === undefined ? true : Boolean(raw.visible),
-      blendMode: typeof raw.blendMode === "string" ? (raw.blendMode as BlendMode) : "NORMAL",
-    };
+type EffectInput = OperationInput<"set_effects">["params"]["effects"][number];
+
+/** The schema checks each effect's shadow or blur shape; the throws narrow its looser type. */
+export const buildEffect = (effect: EffectInput, i: number): Effect => {
+  const { type, radius, visible = true } = effect;
+  if (radius === undefined) {
+    throw new Error(`effects[${i}].radius must be a number`);
   }
   if (type === "LAYER_BLUR" || type === "BACKGROUND_BLUR") {
-    if (typeof raw.radius !== "number") {
-      throw new Error(`effects[${i}].radius must be a number`);
-    }
-    return {
-      type,
-      radius: raw.radius,
-      visible: raw.visible === undefined ? true : Boolean(raw.visible),
-    } as Effect;
+    return { type, blurType: "NORMAL", radius, visible };
   }
-  throw new Error(`Unsupported effect type at effects[${i}]: ${String(type)}`);
+  const { color, offset } = effect;
+  if (color === undefined || offset === undefined) {
+    throw new Error(`effects[${i}]: shadows need color and offset`);
+  }
+  return {
+    type,
+    color: { ...parseHexColor(color), a: effect.opacity ?? 1 },
+    offset,
+    radius,
+    spread: effect.spread ?? 0,
+    visible,
+    blendMode: effect.blendMode ?? "NORMAL",
+  };
 };
 
-export const setEffects = async ({ nodeIds, params }: OperationInput) => {
+export const setEffects = async ({ nodeIds, params }: OperationInput<"set_effects">) => {
   const nodeId = nodeIds[0];
   if (!nodeId) {
     throw new Error("nodeIds is required for set_effects");
@@ -51,11 +39,7 @@ export const setEffects = async ({ nodeIds, params }: OperationInput) => {
     throw new Error(`Node does not support effects: ${node.id}`);
   }
 
-  if (!Array.isArray(params.effects)) {
-    throw new Error("effects must be an array (pass [] to clear)");
-  }
-
-  const built = (params.effects as Array<Record<string, unknown>>).map(buildEffect);
+  const built = params.effects.map(buildEffect);
   node.effects = built;
 
   return {

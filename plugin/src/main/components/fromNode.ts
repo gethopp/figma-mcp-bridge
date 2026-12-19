@@ -2,7 +2,10 @@ import { requireFigmaDesign } from "../figma/editor";
 import { getSceneNodeById } from "../figma/lookup";
 import type { OperationInput } from "../registry";
 
-export const createComponentFromNode = async ({ nodeIds, params }: OperationInput) => {
+export const createComponentFromNode = async ({
+  nodeIds,
+  params,
+}: OperationInput<"create_component_from_node">) => {
   requireFigmaDesign("create_component_from_node");
   const nodeId = nodeIds[0];
   if (!nodeId) {
@@ -29,7 +32,7 @@ export const createComponentFromNode = async ({ nodeIds, params }: OperationInpu
 
   const previousType = node.type;
   const component = figma.createComponentFromNode(node);
-  if (typeof params.name === "string") {
+  if (params.name !== undefined) {
     component.name = params.name;
   }
 

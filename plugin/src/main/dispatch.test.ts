@@ -57,6 +57,18 @@ describe("request dispatch", () => {
     }
   });
 
+  test("rejects malformed nodeIds or params before running", async () => {
+    installFigma("figma");
+    for (const request of [
+      { nodeIds: [1], params: {} },
+      { nodeIds: [], params: [] },
+    ]) {
+      expect(await dispatch({ type: "get_node", requestId: "r8", ...request })).toMatchObject({
+        error: "get_node: malformed request (nodeIds must be strings, params an object)",
+      });
+    }
+  });
+
   test("allows reads in Dev Mode", async () => {
     installFigma("dev");
     expect(await dispatch({ type: "get_metadata", requestId: "r2" })).toEqual({

@@ -44,21 +44,6 @@ describe("readAnimationStyleData", () => {
     });
     expect(readAnimationStyleData(undefined)).toBeUndefined();
   });
-
-  test("points preset options at props and the preset at styleId", () => {
-    expect(() => readAnimationStyleData({ direction: "up" })).toThrow(
-      "apply_animation_style: unexpected animationStyleData field direction"
-    );
-    expect(() => readAnimationStyleData({ type: "fadeIn" })).toThrow(
-      'animationStyleData.type must be "FIGMA" or "CUSTOM", not "fadeIn"; choose the preset with styleId'
-    );
-    expect(() => readAnimationStyleData({ type: "CUSTOM", duration: 1 })).toThrow(
-      "a CUSTOM animation style accepts only timelineOffset"
-    );
-    expect(() => readAnimationStyleData({ duration: -1 })).toThrow(
-      "animationStyleData.duration must be a non-negative number"
-    );
-  });
 });
 
 describe("apply_animation_style", () => {

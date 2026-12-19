@@ -1,9 +1,9 @@
-/** A tool call relayed from the MCP server by the UI's WebSocket. */
+/** A tool call relayed from the MCP server by the UI's WebSocket; `dispatch` checks it. */
 export type ServerRequest = {
   type: string;
   requestId: string;
-  nodeIds?: string[];
-  params?: Record<string, unknown>;
+  nodeIds?: unknown;
+  params?: unknown;
 };
 
 export type PluginResponse = {

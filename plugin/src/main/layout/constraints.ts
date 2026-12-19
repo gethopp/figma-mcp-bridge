@@ -2,11 +2,6 @@ import { isFigJam } from "../figma/editor";
 import { getSceneNodeById } from "../figma/lookup";
 import type { OperationInput } from "../registry";
 
-const CONSTRAINT_TYPES: readonly ConstraintType[] = ["MIN", "MAX", "CENTER", "STRETCH", "SCALE"];
-
-const isConstraintType = (value: unknown): value is ConstraintType =>
-  CONSTRAINT_TYPES.some((constraint) => constraint === value);
-
 /** Rejects nodes whose constraints could not be set or would have no effect. */
 const requireConstraintTarget = (node: SceneNode) => {
   if (!("constraints" in node)) {
@@ -42,7 +37,10 @@ const requireConstraintTarget = (node: SceneNode) => {
   return node;
 };
 
-export const setNodeConstraints = async ({ nodeIds, params }: OperationInput) => {
+export const setNodeConstraints = async ({
+  nodeIds,
+  params,
+}: OperationInput<"set_node_constraints">) => {
   if (isFigJam()) {
     throw new Error("set_node_constraints is not available in FigJam");
   }
@@ -52,15 +50,6 @@ export const setNodeConstraints = async ({ nodeIds, params }: OperationInput) =>
   }
 
   const { horizontal, vertical } = params;
-  if (horizontal === undefined && vertical === undefined) {
-    throw new Error("At least one of horizontal or vertical must be provided");
-  }
-  if (horizontal !== undefined && !isConstraintType(horizontal)) {
-    throw new Error(`Invalid horizontal constraint: ${String(horizontal)}`);
-  }
-  if (vertical !== undefined && !isConstraintType(vertical)) {
-    throw new Error(`Invalid vertical constraint: ${String(vertical)}`);
-  }
 
   // Preflight every node before writing to avoid partial batch updates
   // caused by incompatible parents or unsupported node types.

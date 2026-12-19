@@ -53,8 +53,8 @@ async function readLayoutTree(rootId: string, maxNodes = 2000) {
   };
 }
 
-export const getLayoutTree = async ({ nodeIds, params }: OperationInput) => {
+export const getLayoutTree = async ({ nodeIds, params }: OperationInput<"get_layout_tree">) => {
   const rootId = nodeIds[0];
   if (!rootId) throw new Error("rootId is required");
-  return readLayoutTree(rootId, Number(params.maxNodes ?? 2000));
+  return readLayoutTree(rootId, params.maxNodes);
 };

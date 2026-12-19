@@ -4,7 +4,7 @@ import { appendToParentIfProvided } from "../figma/placement";
 import type { OperationInput } from "../registry";
 
 const anchorMagnet = (
-  anchor: unknown
+  anchor: "top" | "bottom" | "left" | "right" | "auto" | undefined
 ): "NONE" | "AUTO" | "TOP" | "LEFT" | "BOTTOM" | "RIGHT" | "CENTER" => {
   if (anchor === "top") return "TOP";
   if (anchor === "bottom") return "BOTTOM";
@@ -13,48 +13,42 @@ const anchorMagnet = (
   return "AUTO";
 };
 
-export const createConnector = async ({ params }: OperationInput) => {
+export const createConnector = async ({ params }: OperationInput<"create_connector">) => {
   requireFigJamApi("create_connector", "createConnector", figma.createConnector);
 
   const connector = figma.createConnector();
 
-  if (typeof params.name === "string") {
+  if (params.name !== undefined) {
     connector.name = params.name;
   }
 
   try {
-    // Schema-level refines already require anchors to come with their
-    // nodeId; this guard protects direct requests that skip them.
-    if (typeof params.startNodeId === "string") {
+    if (params.startNodeId !== undefined) {
       connector.connectorStart = {
         endpointNodeId: params.startNodeId,
         magnet: anchorMagnet(params.startAnchor),
       };
-    } else if (params.startAnchor !== undefined) {
-      throw new Error("startAnchor requires startNodeId");
-    } else if (typeof params.startX === "number" && typeof params.startY === "number") {
+    } else if (params.startX !== undefined && params.startY !== undefined) {
       connector.connectorStart = {
         position: { x: params.startX, y: params.startY },
       };
     }
 
-    if (typeof params.endNodeId === "string") {
+    if (params.endNodeId !== undefined) {
       connector.connectorEnd = {
         endpointNodeId: params.endNodeId,
         magnet: anchorMagnet(params.endAnchor),
       };
-    } else if (params.endAnchor !== undefined) {
-      throw new Error("endAnchor requires endNodeId");
-    } else if (typeof params.endX === "number" && typeof params.endY === "number") {
+    } else if (params.endX !== undefined && params.endY !== undefined) {
       connector.connectorEnd = {
         position: { x: params.endX, y: params.endY },
       };
     }
 
-    if (typeof params.strokeWeight === "number") {
+    if (params.strokeWeight !== undefined) {
       connector.strokeWeight = params.strokeWeight;
     }
-    if (typeof params.strokeHex === "string") {
+    if (params.strokeHex !== undefined) {
       applySolidPaint(connector, params.strokeHex, undefined, "stroke");
     }
 

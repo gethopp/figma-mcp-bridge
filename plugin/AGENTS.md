@@ -13,7 +13,7 @@ Message shapes for both directions are defined once in [`src/shared/protocol.ts`
 
 1. The server sends `{ type: "get_variable_defs", requestId, nodeIds?, params? }` over the WebSocket. [`App.tsx`](src/ui/App.tsx) posts it to the sandbox as a `server-request` message.
 2. [`code.ts`](src/main/code.ts) hands the payload to `dispatch`.
-3. [`dispatch.ts`](src/main/dispatch.ts) looks the name up in the registry, rejects unknown names, blocks `write` operations in Dev Mode and calls `run({ nodeIds, params })` with defaults of `[]` and `{}`.
+3. [`dispatch.ts`](src/main/dispatch.ts) looks the name up in the registry, rejects unknown names, blocks `write` operations in Dev Mode, checks that `nodeIds` is a string list and `params` an object, and calls `run({ nodeIds, params })` with defaults of `[]` and `{}`. That call is the only place `params` is asserted to match the tool's type.
 4. [`registry.ts`](src/main/registry.ts) maps the name to its access kind and handler: `get_variable_defs: { access: "read", run: getVariableDefs }`.
 5. [`variables/collections.ts`](src/main/variables/collections.ts) reads `figma.variables` and maps collections, modes and variables, with a FigJam fallback. [`variables/values.ts`](src/main/variables/values.ts) turns aliases and colors into plain JSON. Their tests sit beside them: [`collections.test.ts`](src/main/variables/collections.test.ts) and [`values.test.ts`](src/main/variables/values.test.ts).
 6. Whatever the handler returns becomes `data`; whatever it throws becomes `error`. `dispatch` wraps either in `{ type, requestId }`, `code.ts` posts it back to the UI, and `App.tsx` forwards it to the server.
@@ -51,7 +51,14 @@ Domains may reuse each other's building blocks: `nodes/containers.ts` uses `appl
 
 Start with the server: the root guide's [Adding or changing a tool](../AGENTS.MD#adding-or-changing-a-tool) covers the zod schema, MCP registration and README rows. Then, in the plugin:
 
-1. **Write the handler** in the right domain. It receives `{ nodeIds, params }` (`OperationInput` from `registry.ts`). `params` values are `unknown`, so narrow each one before use. Return the data the agent needs to confirm the change, and throw an `Error` that names the tool and node on failure.
+1. **Write the handler** in the right domain, typed with the tool name: `({ nodeIds, params }: OperationInput<"set_node_constraints">)`. `params` is the tool's server schema output (`PluginParamsMap` in [`server/src/schema.ts`](../server/src/schema.ts), imported as a type only, so zod never reaches the bundle) without `nodeId`, `nodeIds`, `componentId`, `rootId` and `fileKey`, which arrive as `nodeIds`. The server validated it on both the leader and follower paths, so don't re-check what the schema already enforces (types, enums, ranges, required fields, `.refine()` rules). Keep the checks the schema can't do:
+   - safeguards such as `requireConfirm` and `run_script`'s `allowRemove` (the schema accepts `confirm: false`);
+   - editor and document checks: node exists, supports the property, FigJam or Design only;
+   - Figma rules beyond the schema, such as unique variant or mode names, and narrowing where the schema is looser than Figma's types (keyframe fields, animation props, effect fields per type);
+   - `nodeIds` presence, since `nodeIds` stays a plain `string[]`.
+
+   Return the data the agent needs to confirm the change, and throw an `Error` that names the tool and node on failure.
+
 2. **Handle editor differences** with the guards in [`figma/editor.ts`](src/main/figma/editor.ts): `isFigJam()`, `requireFigJamApi()`, `requireFigmaDesign()` and `requirePrototypes()`. Don't check for Dev Mode yourself; the access kind does that.
 3. **Choose the access kind:**
    - `read` inspects the document and runs everywhere;

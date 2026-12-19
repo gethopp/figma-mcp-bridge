@@ -7,7 +7,7 @@ export const getSelection = () => {
   return Promise.all(figma.currentPage.selection.map((node) => serializeNode(node, context)));
 };
 
-export const setSelection = async ({ nodeIds }: OperationInput) => {
+export const setSelection = async ({ nodeIds }: OperationInput<"set_selection">) => {
   const nodes: SceneNode[] = [];
   for (const id of nodeIds) {
     nodes.push(await getSceneNodeById(id));

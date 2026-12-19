@@ -5,60 +5,58 @@ import { appendToParentIfProvided, positionNode, resizeNodeIfSupported } from ".
 import type { OperationInput } from "../registry";
 import { ensureFont } from "../text/fonts";
 
-export const createShapeWithText = async ({ params }: OperationInput) => {
+export const createShapeWithText = async ({ params }: OperationInput<"create_shape_with_text">) => {
   requireFigJamApi("create_shape_with_text", "createShapeWithText", figma.createShapeWithText);
 
   const shape = figma.createShapeWithText();
 
-  if (typeof params.name === "string") {
+  if (params.name !== undefined) {
     shape.name = params.name;
   }
 
-  if (typeof params.shapeType === "string") {
-    shape.shapeType = params.shapeType as ShapeWithTextNode["shapeType"];
+  if (params.shapeType !== undefined) {
+    shape.shapeType = params.shapeType;
   }
 
   resizeNodeIfSupported(shape, params.width, params.height);
 
-  if (typeof params.rotation === "number") {
+  if (params.rotation !== undefined) {
     shape.rotation = params.rotation;
   }
 
-  if (typeof params.fillHex === "string") {
-    const fillOpacity = typeof params.fillOpacity === "number" ? params.fillOpacity : undefined;
+  if (params.fillHex !== undefined) {
+    const fillOpacity = params.fillOpacity;
     applySolidPaint(shape, params.fillHex, fillOpacity);
   }
 
-  if (typeof params.strokeHex === "string") {
-    const strokeOpacity =
-      typeof params.strokeOpacity === "number" ? params.strokeOpacity : undefined;
+  if (params.strokeHex !== undefined) {
+    const strokeOpacity = params.strokeOpacity;
     applySolidPaint(shape, params.strokeHex, strokeOpacity, "stroke");
   }
-  if (typeof params.strokeWeight === "number") {
+  if (params.strokeWeight !== undefined) {
     shape.strokeWeight = params.strokeWeight;
   }
 
-  if (typeof params.textFillHex === "string") {
-    const textFillOpacity =
-      typeof params.textFillOpacity === "number" ? params.textFillOpacity : undefined;
+  if (params.textFillHex !== undefined) {
+    const textFillOpacity = params.textFillOpacity;
     shape.text.fills = [solidPaint(params.textFillHex, textFillOpacity)];
   }
 
-  if (typeof params.characters === "string") {
+  if (params.characters !== undefined) {
     try {
       // The sublayer's current font must be loaded before any text edit.
       const currentFont = shape.text.fontName;
       if (typeof currentFont !== "symbol") {
         await figma.loadFontAsync(currentFont);
       }
-      if (typeof params.fontFamily === "string" || typeof params.fontStyle === "string") {
+      if (params.fontFamily !== undefined || params.fontStyle !== undefined) {
         shape.text.fontName = await ensureFont(
-          typeof params.fontFamily === "string" ? params.fontFamily : "Inter",
-          typeof params.fontStyle === "string" ? params.fontStyle : "Regular"
+          params.fontFamily ?? "Inter",
+          params.fontStyle ?? "Regular"
         );
       }
       shape.text.characters = params.characters;
-      if (typeof params.fontSize === "number") {
+      if (params.fontSize !== undefined) {
         shape.text.fontSize = params.fontSize;
       }
     } catch (e) {
