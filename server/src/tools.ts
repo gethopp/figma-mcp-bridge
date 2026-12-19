@@ -271,14 +271,15 @@ export function registerTools(server: McpServer, node: Node, port: number): void
 
   server.tool(
     "get_screenshot",
-    "Export a screenshot of the selected nodes or specific nodes by ID. Returns base64-encoded image data; width/height are the node's size, not the image's. Works in both Figma and FigJam. When multiple files are connected, specify fileKey.",
+    "Export a screenshot of the selected nodes or specific nodes by nodeId or nodeIds. Returns base64-encoded image data; width/height are the node's size, not the image's. Works in both Figma and FigJam. When multiple files are connected, specify fileKey.",
     toolInputSchemas.get_screenshot.shape,
-    async ({ nodeIds, format, scale, clip, fileKey }): Promise<ToolResult> => {
+    async ({ nodeId, nodeIds, format, scale, clip, fileKey }): Promise<ToolResult> => {
       const params: PluginParamsMap["get_screenshot"] = {};
       if (format) params.format = format;
       if (scale !== undefined && scale > 0) params.scale = scale;
       if (clip !== undefined) params.clip = clip;
-      return renderResponse(() => node.sendWithParams("get_screenshot", nodeIds, params, fileKey));
+      const ids = nodeIds ?? (nodeId !== undefined ? [nodeId] : undefined);
+      return renderResponse(() => node.sendWithParams("get_screenshot", ids, params, fileKey));
     }
   );
 

@@ -12,7 +12,7 @@ export const getScreenshot = async ({ nodeIds, params }: OperationInput<"get_scr
       : [...figma.currentPage.selection];
 
   if (targetNodes.length === 0) {
-    throw new Error("No nodes to export. Select nodes or provide nodeIds.");
+    throw new Error("No nodes to export. Select nodes or provide nodeId or nodeIds.");
   }
 
   const exports = await Promise.all(

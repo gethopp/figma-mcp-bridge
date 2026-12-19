@@ -1147,7 +1147,9 @@ const collectionRef = z
 const styleRef = z
   .string()
   .min(1)
-  .describe("Local style id as returned by get_styles, or the style's exact name.");
+  .describe(
+    "Local style id as returned by get_styles, or the style's exact name. Local ids end with a comma; the comma may be omitted."
+  );
 
 const componentIdField = createFigmaNodeIdSchema().describe(
   "COMPONENT or COMPONENT_SET node id. Component properties live on the set, not on its variants."
@@ -1861,6 +1863,11 @@ export const toolInputSchemas = {
   }),
 
   get_screenshot: z.object({
+    nodeId: createFigmaNodeIdSchema()
+      .optional()
+      .describe(
+        "Single node ID to export. Provide nodeId or nodeIds. If both are omitted, exports the current selection."
+      ),
     nodeIds: z
       .array(createFigmaNodeIdSchema())
       .optional()

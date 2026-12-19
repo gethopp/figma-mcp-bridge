@@ -102,6 +102,7 @@ The plugin runs in Figma Design, Dev Mode and FigJam. Each group starts with a *
 | `save_screenshots`   | Export and save screenshots directly to the local filesystem           |
 
 - `get_layout_tree` and `get_screenshot` are separate calls, so the document can change between them.
+- `get_screenshot` accepts `nodeId` or `nodeIds`; omit both to export the current selection.
 - `save_screenshots` writes only inside the MCP server's working directory and refuses to replace an existing file unless the item sets `overwrite: true`.
 - `get_screenshot` and `save_screenshots` report the node's `width`/`height`, not the image's. A PNG or JPG is about `width × scale` by `height × scale` pixels, larger when effects such as shadows extend past the node.
 - `get_node` with `includePrototype: true` also returns the node's prototype interactions (see [Prototyping](#prototyping)).
