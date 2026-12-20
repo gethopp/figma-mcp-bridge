@@ -181,3 +181,6 @@ server/dist/
 .vscode/
 
 .claude/
+
+# Local context
+context/

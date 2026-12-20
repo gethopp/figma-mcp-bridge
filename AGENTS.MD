@@ -10,25 +10,29 @@ A Figma plugin plus an MCP server that stream live document data to AI tools **w
 - The plugin runs in Figma Design, Dev Mode (read-only) and FigJam. New tools must behave correctly, or fail with a clear error, in all three.
 
 ```
-plugin/src/main/      # Plugin sandbox: request dispatch (code.ts), serialization, prototype logic
-plugin/src/ui/        # Plugin UI (React)
+plugin/src/main/      # Plugin sandbox: entry (code.ts), dispatcher, operation registry, one folder per Figma domain
+plugin/src/ui/        # Plugin UI (React): WebSocket relay to the MCP server
+plugin/src/shared/    # Message types shared by the UI and the sandbox
 plugin/src/html-figma # Vendored third-party code, see NOTICE.md. Don't refactor it.
 server/src/           # MCP server: tool registration (tools.ts), zod schemas (schema.ts), leader/follower bridge
 ```
 
+Working on the plugin? Read [plugin/AGENTS.md](plugin/AGENTS.md) first: it walks one request end to end and shows where new code goes.
+
 ## Hard rules
 
-### 1. Do not add tests, test runners, or test scripts
+### 1. Plugin tests live beside the code; add no other test setup
 
-The repo has no committed test suite. Don't add one as part of a feature PR. That means:
+Plugin sandbox code under `plugin/src/main/` has colocated unit tests that use Bun's built-in runner, for example `appearance/colors.ts` and `appearance/colors.test.ts`. That means:
 
-- no `tests/` folders, `*.test.ts`, `*.test.mjs`, or `*.spec.*` files;
-- no new `test` script in any `package.json`;
-- no changes to the root `check` script to run tests.
+- write plugin tests as `*.test.ts` files next to the module they cover, importing from `bun:test`;
+- no `tests/` folders, `*.spec.*` or `*.test.mjs` files, and no other test runners or test libraries;
+- no `test` script in any `package.json`, and no changes to the root `check` script to run tests;
+- production code must never import a test file or a `bun:*` module.
+
+The server has no test suite. If you think it needs one, open an issue to discuss it first.
 
 Smoke-test scripts are fine locally. Delete them before committing, and put what you verified in the PR description (see [Verifying your change](#verifying-your-change)).
-
-If you think the project needs a real test suite, open an issue to discuss it first.
 
 ### 2. Do not touch `package.json` or lock files unless the change truly needs it
 
@@ -50,12 +54,12 @@ Before pushing, run `git diff --stat main` and make sure every file listed is on
 
 ## Adding or changing a tool
 
-Every tool goes through the same path. Follow `set_node_constraints` ([#72](https://github.com/gethopp/figma-mcp-bridge/pull/72)) as a reference: a typical tool touches only these four files.
+Every tool goes through the same path: the server schema and registration, one plugin handler, and the README. `set_node_constraints` is a good reference: its schema in `server/src/schema.ts`, its handler in `plugin/src/main/layout/constraints.ts` and its tests in `constraints.test.ts`.
 
 1. **`server/src/schema.ts`**: define the zod input. Reuse `createFigmaNodeIdSchema()` and `fileKeyField`, give every field a `.describe()`, and put cross-field rules in `.refine()`. Register it in `toolInputSchemas` and add its mapper to `rpcToArgs` (the compiler will complain if you forget).
 2. **`server/src/tools.ts`**: register with `server.tool(...)`, validate with `parseToolInput`, and forward with `renderResponse(() => node.sendWithParams(...))`. The tool description is what the AI client reads, so state what it does, what it accepts, and where it is unavailable.
-3. **`plugin/src/main/code.ts`**: add the request type to the `RequestType` union, add it to `EDIT_REQUEST_TYPES` if it writes to the document (this blocks it in Dev Mode), and handle it in `handleRequest`. Use `isFigJam()` / `requireFigJamApi()` for FigJam-specific behaviour.
-4. **`README.md`**: add a row to the Available Tools table and, for write tools, a line in Editing Notes covering limits and the editors where it is unavailable.
+3. **`plugin/src/main/`**: write the handler in the domain folder it belongs to, with a colocated test, and register it in `registry.ts` as `read`, `session` or `write` (`write` blocks it in Dev Mode). [plugin/AGENTS.md](plugin/AGENTS.md#add-or-change-a-tool) covers each step, including FigJam and Figma Design guards.
+4. **`README.md`**: add a row to the table of the matching group under Available Tools and, for write tools, a note below that table covering limits and the editors where it is unavailable. Update the group's **Works in** line if the tool changes it.
 
 Conventions to keep:
 
@@ -83,6 +87,13 @@ Run the full check from the repo root before opening or updating a PR. It builds
 
 ```bash
 bun run check
+```
+
+If you touched the plugin, also run its unit tests and type-check them from `plugin/` (`bun run check` excludes test files):
+
+```bash
+bun test ./src/main
+bun run tsc -p tsconfig.test.json
 ```
 
 Then test the change for real in the **Figma desktop app**: build the plugin, import `plugin/manifest.json`, point your AI tool at your local `server/dist/index.js` (see the README's Local development section), and call the tool. Cover the editors the tool claims to support (Design, FigJam, Dev Mode) and at least one failure case.

@@ -63,7 +63,7 @@ type NodeConnections = NodeRef & {
   reactions: ResolvedReaction[];
 };
 
-type ScanOptions = { maxNodes?: number; includeEmpty?: boolean };
+export type ScanOptions = { maxNodes?: number; includeEmpty?: boolean };
 
 type ScanResult = {
   root: NodeRef;
@@ -92,7 +92,7 @@ type FlowEdge = {
   revisit?: boolean;
 };
 
-type TraceOptions = { maxScreens?: number; maxNodesPerScreen?: number };
+export type TraceOptions = { maxScreens?: number; maxNodesPerScreen?: number };
 
 type FlowTrace = {
   start: NodeRef;
@@ -397,7 +397,7 @@ export async function scanPrototype(
   return new PrototypeReader().scan(root, options);
 }
 
-export async function getPrototypeConnections(root: PageNode | SceneNode, options?: ScanOptions) {
+export async function describeConnections(root: PageNode | SceneNode, options?: ScanOptions) {
   const scan = await scanPrototype(root, options);
   return { ...describeFile(root), ...scan };
 }
@@ -406,7 +406,7 @@ export async function getPrototypeConnections(root: PageNode | SceneNode, option
  * Breadth-first trace of screen-to-screen navigation from the screen containing
  * `start`. Screens already reached are marked as revisits and not re-expanded.
  */
-export async function tracePrototypeFlow(start: SceneNode, options?: TraceOptions) {
+export async function traceFlow(start: SceneNode, options?: TraceOptions) {
   const trace = await new PrototypeReader().trace(start, options);
   return { ...describeFile(start), ...trace };
 }

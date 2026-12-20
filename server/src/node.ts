@@ -1,6 +1,7 @@
 import { Leader } from "./leader.js";
 import { Follower } from "./follower.js";
 import { Role } from "./types.js";
+import type { ParamlessToolName, PluginParamsMap, PluginToolName } from "./schema.js";
 import type { BridgeResponse, ConnectedFile } from "./types.js";
 
 /**
@@ -34,14 +35,21 @@ export class Node {
     }
   }
 
-  send(requestType: string, nodeIds?: string[], fileKey?: string): Promise<BridgeResponse> {
-    return this.sendWithParams(requestType, nodeIds, undefined, fileKey);
+  send(
+    requestType: ParamlessToolName,
+    nodeIds?: string[],
+    fileKey?: string
+  ): Promise<BridgeResponse> {
+    if (this._role === Role.Leader && this.leader) {
+      return this.leader.getBridge().send(requestType, nodeIds, fileKey);
+    }
+    return this.follower.send(requestType, nodeIds, fileKey);
   }
 
-  sendWithParams(
-    requestType: string,
-    nodeIds?: string[],
-    params?: Record<string, unknown>,
+  sendWithParams<K extends PluginToolName>(
+    requestType: K,
+    nodeIds: string[] | undefined,
+    params: PluginParamsMap[K],
     fileKey?: string
   ): Promise<BridgeResponse> {
     if (this._role === Role.Leader && this.leader) {
