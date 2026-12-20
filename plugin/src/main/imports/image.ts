@@ -76,7 +76,7 @@ export const setImageFill = async ({ nodeIds, params }: OperationInput<"set_imag
     if (!("fills" in node)) {
       throw new Error(`Node does not support fills: ${node.id} (${node.type})`);
     }
-    const previousFills = serializePaints(node.fills);
+    const previousFills = serializePaints(node.fills, { includeHidden: true });
     node.fills = [{ type: "IMAGE", imageHash: image.hash, scaleMode }];
     const [applied] = typeof node.fills === "symbol" ? [] : node.fills;
     if (applied?.type !== "IMAGE" || applied.imageHash !== image.hash) {

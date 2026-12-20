@@ -80,9 +80,16 @@ const resolvePropertyValues = async (
 ): Promise<PropertyValues> => {
   const current = instance.componentProperties;
   const axes = variantAxesOf(await instance.getMainComponentAsync());
-  const resolved: PropertyValues = {};
+  // A Map, so keys such as "toString" never collide with Object.prototype.
+  const resolved = new Map<string, string | boolean>();
   for (const [ref, value] of Object.entries(input)) {
     const key = resolvePropertyKey(Object.keys(current), ref, toolName, `instance ${instance.id}`);
+    const earlier = resolved.get(key);
+    if (earlier !== undefined && earlier !== value) {
+      throw new Error(
+        `${toolName}: property "${key}" on ${instance.id} is set twice with different values (${JSON.stringify(earlier)} and ${JSON.stringify(value)}); pass it once`
+      );
+    }
     const { type } = current[key];
     const where = `${toolName}: property "${key}" on ${instance.id}`;
     switch (type) {
@@ -109,9 +116,9 @@ const resolvePropertyValues = async (
       default:
         throw new Error(`${where} has type ${type}, which this tool cannot set`);
     }
-    resolved[key] = value;
+    resolved.set(key, value);
   }
-  return resolved;
+  return Object.fromEntries(resolved);
 };
 
 const applyProperties = (instance: InstanceNode, values: PropertyValues, toolName: string) => {
@@ -132,6 +139,7 @@ export const createInstance = async ({ nodeIds, params }: OperationInput<"create
   const { properties } = params;
 
   const instance = component.createInstance();
+  let mainComponent = component;
   try {
     await appendToParentIfProvided(instance, params.parentId);
     positionNode(instance, params.x, params.y);
@@ -142,6 +150,8 @@ export const createInstance = async ({ nodeIds, params }: OperationInput<"create
         await resolvePropertyValues(instance, properties, toolName),
         toolName
       );
+      // A variant property can switch the instance to another variant of the set.
+      mainComponent = (await instance.getMainComponentAsync()) ?? component;
     }
   } catch (error) {
     instance.remove();
@@ -151,8 +161,8 @@ export const createInstance = async ({ nodeIds, params }: OperationInput<"create
   return {
     nodeId: instance.id,
     nodeName: instance.name,
-    mainComponentId: component.id,
-    mainComponentName: component.name,
+    mainComponentId: mainComponent.id,
+    mainComponentName: mainComponent.name,
     parentId: instance.parent?.id,
     x: instance.x,
     y: instance.y,

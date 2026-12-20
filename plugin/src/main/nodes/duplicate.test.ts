@@ -99,6 +99,29 @@ describe("duplicate_nodes", () => {
     );
     expect(removed).toEqual(["100:0"]);
   });
+
+  test("keeps the copies it made and reports the nodes that failed in a batch", async () => {
+    const section = container("5:1", "SECTION");
+    frame("1:1", section);
+    frame("1:2", container("I5:1", "INSTANCE", true));
+    frame("1:3", section);
+    const result = await duplicateNodes({ nodeIds: ["1:1", "1:2", "1:3"], params: {} });
+    expect(result).toEqual({
+      duplicatedCount: 2,
+      duplicates: [
+        { sourceNodeId: "1:1", nodeId: "100:0", nodeName: "Frame 100:0", parentId: "5:1" },
+        { sourceNodeId: "1:3", nodeId: "102:0", nodeName: "Frame 102:0", parentId: "5:1" },
+      ],
+      failedCount: 1,
+      errors: [
+        {
+          nodeId: "1:2",
+          error: expect.stringContaining("duplicate_nodes: cannot place a copy of 1:2"),
+        },
+      ],
+    });
+    expect(removed).toEqual(["101:0"]);
+  });
 });
 
 describe("duplicate_with_offset", () => {
@@ -119,5 +142,19 @@ describe("duplicate_with_offset", () => {
         y: 150,
       },
     ]);
+  });
+
+  test("reports a missing node in a batch without dropping the other copies", async () => {
+    frame("1:1", container("5:1", "SECTION"), 0, 0);
+    const result = await duplicateWithOffset({
+      nodeIds: ["9:9", "1:1"],
+      params: { offsetX: 10, offsetY: 0 },
+    });
+    expect(result).toMatchObject({
+      duplicatedCount: 1,
+      duplicates: [{ sourceNodeId: "1:1", x: 10 }],
+      failedCount: 1,
+      errors: [{ nodeId: "9:9" }],
+    });
   });
 });

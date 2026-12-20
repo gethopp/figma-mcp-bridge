@@ -64,6 +64,7 @@ const createCollection = (name: string): FakeCollection => {
       return modeId;
     },
     removeMode(modeId) {
+      if (this.modes.length <= 1) throw new Error("in removeMode: cannot remove the last mode");
       this.modes = this.modes.filter((m) => m.modeId !== modeId);
     },
     remove() {
@@ -186,6 +187,7 @@ describe("update_variable_collection", () => {
         renameModes: [{ from: "Dark", to: "Night" }],
         addModes: ["Dim"],
         removeModes: ["Light"],
+        confirm: true,
       },
     });
     expect(result).toMatchObject({
@@ -196,14 +198,104 @@ describe("update_variable_collection", () => {
     });
   });
 
+  test("requires confirm: true to remove modes, but not to rename or add them", async () => {
+    const theme = await themeWithModes();
+    await expect(
+      updateVariableCollection({
+        nodeIds: [],
+        params: { collection: "Theme", removeModes: ["Dark"] },
+      })
+    ).rejects.toThrow("update_variable_collection requires confirm: true");
+    expect(theme.modes.map((mode) => mode.name)).toEqual(["Light", "Dark"]);
+    const result = await updateVariableCollection({
+      nodeIds: [],
+      params: {
+        collection: "Theme",
+        renameModes: [{ from: "Dark", to: "Night" }],
+        addModes: ["Dim"],
+      },
+    });
+    expect(result.modes.map((mode) => mode.name)).toEqual(["Light", "Night", "Dim"]);
+  });
+
   test("refuses to remove the last mode", async () => {
     await themeWithModes();
     await expect(
       updateVariableCollection({
         nodeIds: [],
-        params: { collection: "Theme", removeModes: ["Light", "Dark"] },
+        params: { collection: "Theme", removeModes: ["Light", "Dark"], confirm: true },
       })
     ).rejects.toThrow("a collection must keep at least one mode");
+  });
+
+  test("removes a mode passed by both name and id once", async () => {
+    const theme = await themeWithModes();
+    const dark = theme.modes[1];
+    const result = await updateVariableCollection({
+      nodeIds: [],
+      params: { collection: "Theme", removeModes: ["Dark", dark.modeId], confirm: true },
+    });
+    expect(result.removedModes).toEqual([dark]);
+    expect(result.modes.map((mode) => mode.name)).toEqual(["Light"]);
+  });
+
+  test("rejects renaming a mode that is also removed", async () => {
+    await themeWithModes();
+    await expect(
+      updateVariableCollection({
+        nodeIds: [],
+        params: {
+          collection: "Theme",
+          renameModes: [{ from: "Dark", to: "Night" }],
+          removeModes: ["Dark"],
+          confirm: true,
+        },
+      })
+    ).rejects.toThrow('mode "Dark" is in both renameModes and removeModes');
+  });
+
+  test("replaces a mode at the plan's mode limit", async () => {
+    await themeWithModes();
+    modeLimit = 2;
+    const result = await updateVariableCollection({
+      nodeIds: [],
+      params: { collection: "Theme", addModes: ["Dim"], removeModes: ["Dark"], confirm: true },
+    });
+    expect(result.modes.map((mode) => mode.name)).toEqual(["Light", "Dim"]);
+  });
+
+  test("replaces every mode at the limit without dropping to zero modes", async () => {
+    await themeWithModes();
+    modeLimit = 2;
+    const result = await updateVariableCollection({
+      nodeIds: [],
+      params: {
+        collection: "Theme",
+        addModes: ["Day", "Night"],
+        removeModes: ["Light", "Dark"],
+        confirm: true,
+      },
+    });
+    expect(result.modes.map((mode) => mode.name)).toEqual(["Day", "Night"]);
+    expect(result.removedModes.map((mode) => mode.name)).toEqual(["Light", "Dark"]);
+  });
+
+  test("names the removed modes when an addition fails after them", async () => {
+    await themeWithModes();
+    modeLimit = 2;
+    await expect(
+      updateVariableCollection({
+        nodeIds: [],
+        params: {
+          collection: "Theme",
+          addModes: ["Dim", "Sepia"],
+          removeModes: ["Dark"],
+          confirm: true,
+        },
+      })
+    ).rejects.toThrow(
+      'The collection was partly updated; removed modes and their values: "Dark". Re-read it with get_variable_defs before retrying.'
+    );
   });
 });
 
@@ -337,6 +429,31 @@ describe("update_variables", () => {
       name: "radius/medium",
       valuesByMode: { [theme.modes[0].modeId]: 12 },
       scopes: ["CORNER_RADIUS"],
+    });
+  });
+
+  test("reports alias names as they are after renames in the same call", async () => {
+    const theme = await themeWithModes();
+    const [light] = theme.modes;
+    const base = createVariable("color/base", theme, "COLOR");
+    const link = createVariable("color/link", theme, "COLOR");
+    link.setValueForMode(light.modeId, { type: "VARIABLE_ALIAS", id: base.id });
+    const result = await updateVariables({
+      nodeIds: [],
+      params: {
+        items: [
+          { variable: "color/link", valuesByMode: { Light: { alias: "color/base" } } },
+          { variable: "color/base", name: "color/primary" },
+        ],
+      },
+    });
+    expect(result.results[0]).toMatchObject({
+      previous: { valuesByMode: { [light.modeId]: { aliasName: "color/base" } } },
+      valuesByMode: { [light.modeId]: { id: base.id, aliasName: "color/primary" } },
+    });
+    expect(result.results[1]).toMatchObject({
+      previous: { name: "color/base" },
+      name: "color/primary",
     });
   });
 

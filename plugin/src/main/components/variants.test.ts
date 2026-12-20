@@ -197,7 +197,44 @@ describe("create_variant_matrix", () => {
     const many = Array.from({ length: 11 }, (_, i) => `v${i}`);
     await expect(
       createVariantMatrix({ nodeIds: ["1:1"], params: { axes: { A: many, B: many } } })
-    ).rejects.toThrow("121 combinations exceed the limit of 100");
+    ).rejects.toThrow("axes make more than 100 combinations");
+  });
+
+  test("rejects an oversized matrix before cloning anything", async () => {
+    component("1:1", "Button");
+    const values = Array.from({ length: 100 }, (_, i) => `v${i}`);
+    await expect(
+      createVariantMatrix({ nodeIds: ["1:1"], params: { axes: { A: values, B: values } } })
+    ).rejects.toThrow("axes make more than 100 combinations");
+    expect(nextId).toBe(100);
+  });
+
+  test("accepts exactly 100 combinations", async () => {
+    component("1:1", "Button");
+    const values = Array.from({ length: 10 }, (_, i) => `v${i}`);
+    const result = await createVariantMatrix({
+      nodeIds: ["1:1"],
+      params: { axes: { A: values, B: values } },
+    });
+    expect(result.variants).toHaveLength(100);
+  });
+
+  test("removes placed copies and restores the base name when a later placement fails", async () => {
+    const section = container("5:1", "SECTION");
+    let placements = 0;
+    section.insertChild = (index, child) => {
+      placements += 1;
+      if (placements === 3) throw new Error("Cannot move node");
+      section.children.splice(index, 0, child);
+      child.parent = section;
+    };
+    const base = component("1:1", "Button", 100, 40, section);
+    await expect(
+      createVariantMatrix({ nodeIds: ["1:1"], params: { axes: { Type: ["A", "B", "C", "D"] } } })
+    ).rejects.toThrow("create_variant_matrix: cannot place a copy of 1:1");
+    // 102:0 is removed by placeAfterSource; the catch removes the two placed copies.
+    expect(removed.sort()).toEqual(["100:0", "101:0", "102:0"]);
+    expect(base.name).toBe("Button");
   });
 
   test("removes the copies and restores the base name when combining fails", async () => {

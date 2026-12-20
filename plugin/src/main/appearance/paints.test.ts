@@ -99,6 +99,21 @@ describe("serializePaints", () => {
       },
     ]);
   });
+
+  test("keeps hidden paints marked visible: false when asked to", () => {
+    expect(
+      serializePaints(
+        [
+          { type: "SOLID", color: { r: 1, g: 1, b: 1 }, opacity: 1 },
+          { type: "SOLID", color: { r: 0, g: 0, b: 0 }, opacity: 1, visible: false },
+        ],
+        { includeHidden: true }
+      )
+    ).toEqual([
+      { type: "SOLID", color: "#ffffff", opacity: 1 },
+      { type: "SOLID", color: "#000000", opacity: 1, visible: false },
+    ]);
+  });
 });
 
 describe("gradientTransformFromAngle", () => {

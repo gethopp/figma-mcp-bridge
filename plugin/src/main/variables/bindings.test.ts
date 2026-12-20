@@ -2,7 +2,13 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { bindVariables, setVariableMode } from "./bindings";
 
 type Alias = { type: "VARIABLE_ALIAS"; id: string };
-type FakeVariable = { id: string; name: string; resolvedType: string; scopes: string[] };
+type FakeVariable = {
+  id: string;
+  name: string;
+  resolvedType: string;
+  scopes: string[];
+  resolveForConsumer?: () => { value: unknown; resolvedType: string };
+};
 type FakePaint = { type: string; color?: unknown; boundVariables?: { color?: Alias } };
 
 const CORNERS = ["topLeftRadius", "topRightRadius", "bottomLeftRadius", "bottomRightRadius"];
@@ -12,6 +18,20 @@ const variables: FakeVariable[] = [
   { id: "VariableID:1:2", name: "space/md", resolvedType: "FLOAT", scopes: ["GAP"] },
   { id: "VariableID:1:3", name: "radius/md", resolvedType: "FLOAT", scopes: ["CORNER_RADIUS"] },
   { id: "VariableID:1:4", name: "font/size/body", resolvedType: "FLOAT", scopes: ["FONT_SIZE"] },
+  {
+    id: "VariableID:1:5",
+    name: "font/family/brand",
+    resolvedType: "STRING",
+    scopes: ["FONT_FAMILY"],
+    resolveForConsumer: () => ({ value: "Roboto", resolvedType: "STRING" }),
+  },
+  {
+    id: "VariableID:1:6",
+    name: "font/style/strong",
+    resolvedType: "STRING",
+    scopes: ["FONT_STYLE"],
+    resolveForConsumer: () => ({ value: "Medium", resolvedType: "STRING" }),
+  },
 ];
 
 const theme = {
@@ -65,17 +85,21 @@ const makeNode = (id: string, type = "FRAME", extra: Record<string, unknown> = {
 
 let nodes: Map<string, ReturnType<typeof makeNode>>;
 let loadedFonts: string[];
+let missingFonts: Set<string>;
 
 beforeEach(() => {
   nodes = new Map();
   loadedFonts = [];
+  missingFonts = new Set();
   Object.assign(globalThis, {
     figma: {
       editorType: "figma",
       mixed: Symbol("mixed"),
       getNodeByIdAsync: async (id: string) => nodes.get(id) ?? null,
       loadFontAsync: async (font: { family: string; style: string }) => {
-        loadedFonts.push(`${font.family} ${font.style}`);
+        const name = `${font.family} ${font.style}`;
+        if (missingFonts.has(name)) throw new Error(`in loadFontAsync: ${name} not found`);
+        loadedFonts.push(name);
       },
       variables: {
         getLocalVariablesAsync: async () => variables,
@@ -201,6 +225,32 @@ describe("bind_variables", () => {
     expect(node.boundVariables.paddingTop).toBeUndefined();
   });
 
+  test("allows padding on grid auto layout but points itemSpacing at the grid gaps", async () => {
+    const node = addNode("1:1", "FRAME", { layoutMode: "GRID" });
+    await bindVariables({ nodeIds: ["1:1"], params: { bindings: { padding: "space/md" } } });
+    expect(node.boundVariables.paddingTop).toEqual(aliasOf(variables[1]));
+    await expect(
+      bindVariables({ nodeIds: ["1:1"], params: { bindings: { itemSpacing: "space/md" } } })
+    ).rejects.toThrow(
+      "itemSpacing does not apply to grid auto layout on 1:1 (FRAME); bind gridRowGap or gridColumnGap instead"
+    );
+  });
+
+  test("binds counterAxisSpacing only on wrapping auto layout", async () => {
+    addNode("1:1", "FRAME", { layoutWrap: "NO_WRAP", counterAxisSpacing: 0 });
+    const wrapping = addNode("1:2", "FRAME", { layoutWrap: "WRAP", counterAxisSpacing: 0 });
+    await expect(
+      bindVariables({ nodeIds: ["1:1"], params: { bindings: { counterAxisSpacing: "space/md" } } })
+    ).rejects.toThrow(
+      "counterAxisSpacing only applies to wrapping auto layout, and 1:1 (FRAME) does not wrap"
+    );
+    await bindVariables({
+      nodeIds: ["1:2"],
+      params: { bindings: { counterAxisSpacing: "space/md" } },
+    });
+    expect(wrapping.boundVariables.counterAxisSpacing).toEqual(aliasOf(variables[1]));
+  });
+
   test("rejects unknown fields and lists the supported ones", async () => {
     addNode("1:1");
     await expect(
@@ -228,6 +278,67 @@ describe("bind_variables", () => {
     await bindVariables({ nodeIds: ["2:1"], params: { bindings: { fontSize: "font/size/body" } } });
     expect(loadedFonts).toEqual(["Inter Regular"]);
     expect(text.boundVariables.fontSize).toEqual([aliasOf(variables[3])]);
+  });
+
+  const mixedText = (id: string) =>
+    addNode(id, "TEXT", {
+      characters: "Hi there",
+      fontName: Symbol("mixed"),
+      getRangeAllFontNames: () => [
+        { family: "Inter", style: "Regular" },
+        { family: "Inter", style: "Bold" },
+      ],
+    });
+
+  test("loads the font a fontFamily binding resolves to for every font in the text", async () => {
+    const text = mixedText("2:1");
+    await bindVariables({
+      nodeIds: ["2:1"],
+      params: { bindings: { fontFamily: "font/family/brand" } },
+    });
+    expect(loadedFonts.sort()).toEqual([
+      "Inter Bold",
+      "Inter Regular",
+      "Roboto Bold",
+      "Roboto Regular",
+    ]);
+    expect(text.boundVariables.fontFamily).toEqual([aliasOf(variables[4])]);
+  });
+
+  test("binding family and style together needs only the final font to exist", async () => {
+    mixedText("2:1");
+    missingFonts = new Set(["Roboto Bold"]);
+    const result = await bindVariables({
+      nodeIds: ["2:1"],
+      params: { bindings: { fontFamily: "font/family/brand", fontStyle: "font/style/strong" } },
+    });
+    expect(loadedFonts.sort()).toEqual([
+      "Inter Bold",
+      "Inter Regular",
+      "Roboto Medium",
+      "Roboto Regular",
+    ]);
+    expect(result).toMatchObject({ verified: true });
+  });
+
+  test("names the node and font when the bound font is not available", async () => {
+    const text = mixedText("2:1");
+    missingFonts = new Set(["Roboto Medium"]);
+    await expect(
+      bindVariables({
+        nodeIds: ["2:1"],
+        params: { bindings: { fontFamily: "font/family/brand", fontStyle: "font/style/strong" } },
+      })
+    ).rejects.toThrow('2:1 would use font "Roboto Medium", which is not available in this file');
+    expect(text.boundVariables).toEqual({});
+  });
+
+  test("loads only the current fonts when unbinding a font field", async () => {
+    const text = mixedText("2:1");
+    text.boundVariables.fontFamily = [aliasOf(variables[4])];
+    await bindVariables({ nodeIds: ["2:1"], params: { bindings: { fontFamily: null } } });
+    expect(loadedFonts.sort()).toEqual(["Inter Bold", "Inter Regular"]);
+    expect(text.boundVariables.fontFamily).toBeUndefined();
   });
 
   test("reports per-node failures in a batch", async () => {

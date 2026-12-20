@@ -2,7 +2,7 @@ import { runBatch } from "../batch";
 import { requireFigmaDesign } from "../figma/editor";
 import { getSceneNodeById } from "../figma/lookup";
 import type { OperationInput } from "../registry";
-import { loadFontsForText } from "../text/fonts";
+import { fontsInUse } from "../text/fonts";
 import { createVariableResolver, resolveMode } from "./resolve";
 import type { VariableResolver } from "./resolve";
 
@@ -145,9 +145,7 @@ const readBinding = (node: SceneNode, field: Field, paintIndex: number) => {
   }
 };
 
-const AUTO_LAYOUT_FIELDS = new Set<string>([
-  "itemSpacing",
-  "counterAxisSpacing",
+const PADDING_FIELDS = new Set<string>([
   "paddingTop",
   "paddingRight",
   "paddingBottom",
@@ -157,14 +155,34 @@ const GRID_FIELDS = new Set<string>(["gridRowGap", "gridColumnGap"]);
 
 /**
  * Figma accepts gap and padding bindings on any frame-like node, but they only take effect
- * with auto layout (or a grid, for grid gaps), so binding them elsewhere silently does nothing.
+ * with the matching layout, so binding them elsewhere silently does nothing. itemSpacing and
+ * counterAxisSpacing apply to horizontal or vertical auto layout, the latter only when it wraps:
+ * https://developers.figma.com/docs/plugins/api/properties/nodes-counteraxisspacing/
  */
 const requireLayoutFor = (node: SceneNode, field: Field) => {
   if (field.kind !== "node") return;
   const layoutMode = "layoutMode" in node ? node.layoutMode : "NONE";
-  if (AUTO_LAYOUT_FIELDS.has(field.name) && layoutMode === "NONE") {
+  const target = `${node.id} (${node.type})`;
+  const needsAutoLayout = () =>
+    new Error(
+      `${field.name} only applies to auto layout, and ${target} has none; add it with set_auto_layout first`
+    );
+  if (PADDING_FIELDS.has(field.name) && layoutMode === "NONE") {
+    throw needsAutoLayout();
+  }
+  const isStack = layoutMode === "HORIZONTAL" || layoutMode === "VERTICAL";
+  if ((field.name === "itemSpacing" || field.name === "counterAxisSpacing") && !isStack) {
+    if (layoutMode === "NONE") throw needsAutoLayout();
     throw new Error(
-      `${field.name} only applies to auto layout, and ${node.id} (${node.type}) has none; add it with set_auto_layout first`
+      `${field.name} does not apply to grid auto layout on ${target}; bind gridRowGap or gridColumnGap instead`
+    );
+  }
+  if (
+    field.name === "counterAxisSpacing" &&
+    !("layoutWrap" in node && node.layoutWrap === "WRAP")
+  ) {
+    throw new Error(
+      `counterAxisSpacing only applies to wrapping auto layout, and ${target} does not wrap; set layoutWrap to WRAP with set_auto_layout first`
     );
   }
   if (GRID_FIELDS.has(field.name) && layoutMode !== "GRID") {
@@ -223,6 +241,53 @@ const scopeWarning = (field: Field, variable: Variable | null): string | undefin
   return `Variable "${variable.name}" is scoped to ${variable.scopes.join(", ") || "nothing"}, so Figma's picker will not offer it for ${field.name} (expected ${expected.join(" or ")}). The binding was still applied.`;
 };
 
+const fontKey = (font: FontName) => `${font.family}::${font.style}`;
+
+const uniqueFonts = (fonts: FontName[]) => [
+  ...new Map(fonts.map((font) => [fontKey(font), font])).values(),
+];
+
+/**
+ * Loads the fonts the text uses now plus the fonts its fontFamily and fontStyle bindings move
+ * it to, as Figma's "Binding a variable to a text node" example does before setBoundVariable:
+ * https://developers.figma.com/docs/plugins/working-with-variables/ The variable's value is
+ * resolved for this node, so its explicit modes and aliases count. Bindings apply one at a time,
+ * so binding both fields passes through a mix such as the new family in the old style. That font
+ * may not exist, so only the final fonts must load.
+ */
+const loadFontsForBindings = async (node: TextNode, bindings: Binding[]) => {
+  const current = fontsInUse(node);
+  let fonts = current;
+  const passedThrough: FontName[] = [];
+  for (const { field, variable } of bindings) {
+    if (!variable || (field.name !== "fontFamily" && field.name !== "fontStyle")) continue;
+    const { value } = variable.resolveForConsumer(node);
+    if (typeof value !== "string") continue;
+    fonts = fonts.map((font) =>
+      field.name === "fontFamily" ? { ...font, family: value } : { ...font, style: value }
+    );
+    passedThrough.push(...fonts);
+  }
+
+  const currentKeys = new Set(current.map(fontKey));
+  const destination = uniqueFonts(fonts).filter((font) => !currentKeys.has(fontKey(font)));
+  const requiredKeys = new Set([...currentKeys, ...destination.map(fontKey)]);
+  const intermediate = uniqueFonts(passedThrough).filter(
+    (font) => !requiredKeys.has(fontKey(font))
+  );
+  await Promise.all([
+    ...current.map((font) => figma.loadFontAsync(font)),
+    ...destination.map((font) =>
+      figma.loadFontAsync(font).catch(() => {
+        throw new Error(
+          `${node.id} would use font "${font.family} ${font.style}", which is not available in this file`
+        );
+      })
+    ),
+    ...intermediate.map((font) => figma.loadFontAsync(font).catch(() => undefined)),
+  ]);
+};
+
 const bindOnNode = async (nodeId: string, bindings: Binding[], paintIndex: number) => {
   const node = await getSceneNodeById(nodeId);
   for (const { field, variable } of bindings) {
@@ -234,7 +299,7 @@ const bindOnNode = async (nodeId: string, bindings: Binding[], paintIndex: numbe
     node.type === "TEXT" &&
     bindings.some(({ field }) => field.kind === "text" || field.name === "characters")
   ) {
-    await loadFontsForText(node);
+    await loadFontsForBindings(node, bindings);
   }
 
   const results = [];

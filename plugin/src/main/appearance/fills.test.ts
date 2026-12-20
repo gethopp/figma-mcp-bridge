@@ -37,6 +37,14 @@ test("clear_paints removes fills and returns what was there", async () => {
   expect(nodes.get("1:1")?.fills).toEqual([]);
 });
 
+test("clear_paints keeps hidden paints in the snapshot it returns", async () => {
+  const node = nodes.get("1:1");
+  if (node) node.fills = [{ type: "SOLID", color: { r: 0, g: 0, b: 0 }, visible: false }];
+  expect(await clearPaints({ nodeIds: ["1:1"], params: {} })).toMatchObject({
+    previousPaints: [{ type: "SOLID", color: "#000000", visible: false }],
+  });
+});
+
 test("clear_paints reports unsupported nodes per node", async () => {
   expect(
     await clearPaints({ nodeIds: ["1:1", "1:2"], params: { target: "stroke" } })

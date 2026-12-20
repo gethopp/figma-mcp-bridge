@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { randomUUID } from "node:crypto";
 import type { Stats } from "node:fs";
-import { mkdir, open, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, realpath, rename, stat, unlink, writeFile } from "node:fs/promises";
 import http, { type IncomingMessage } from "node:http";
 import https from "node:https";
 import path from "node:path";
@@ -494,7 +495,7 @@ export function registerTools(server: McpServer, node: Node, port: number): void
 
   server.tool(
     "update_variable_collection",
-    "Rename a local variable collection, rename its modes, add modes, or remove modes (with their values; one mode must remain). Collections and modes are referenced by name or ID. Returns the previous and updated collection. Available in Figma Design, not FigJam or Dev Mode.",
+    "Rename a local variable collection, rename its modes, add modes, or remove modes (with their values; one mode must remain). Removing modes requires confirm: true. Removals run before additions, so a mode can be replaced at the plan's mode limit. Collections and modes are referenced by name or ID. Returns the previous and updated collection. Available in Figma Design, not FigJam or Dev Mode.",
     updateVariableCollectionShape.shape,
     async (args): Promise<ToolResult> => {
       const parsed = parseToolInput(toolInputSchemas.update_variable_collection, args);
@@ -550,7 +551,7 @@ export function registerTools(server: McpServer, node: Node, port: number): void
 
   server.tool(
     "bind_variables",
-    "Bind local variables to node fields: sizes, gaps, padding (padding / paddingX / paddingY shorthands), corner radii, stroke weights, opacity, visibility, text content and typography, and the color of a solid fill or stroke. Pass null to unbind. Gap and padding bindings need auto layout on the node (grid gaps need a grid). Rejects type mismatches and warns when the variable's scopes exclude the field. Supports nodeId or nodeIds with per-node errors; returns previous bindings and verifies each one. Available in Figma Design, not FigJam or Dev Mode.",
+    "Bind local variables to node fields: sizes, gaps, padding (padding / paddingX / paddingY shorthands), corner radii, stroke weights, opacity, visibility, text content and typography, and the color of a solid fill or stroke. Pass null to unbind. Padding needs auto layout on the node; itemSpacing needs horizontal or vertical auto layout, counterAxisSpacing also needs layoutWrap WRAP, and grid gaps (gridRowGap, gridColumnGap) need a grid. fontFamily and fontStyle bindings fail if the font the variable resolves to is not available. Rejects type mismatches and warns when the variable's scopes exclude the field. Supports nodeId or nodeIds with per-node errors; returns previous bindings and verifies each one. Available in Figma Design, not FigJam or Dev Mode.",
     bindVariablesShape.shape,
     async (args): Promise<ToolResult> => {
       const parsed = parseToolInput(toolInputSchemas.bind_variables, args);
@@ -1424,72 +1425,90 @@ function isSameFile(opened: Stats, current: Stats): boolean {
 }
 
 /**
+ * Reads a regular file that resolves, symlinks included, inside the workspace
+ * root, rejecting it before reading when it exceeds `maxBytes`.
+ * @param source - File path, absolute or relative to the workspace root.
+ * @param workspaceRoot - The MCP server working directory.
+ * @param maxBytes - Largest file accepted.
+ * @param label - Names the source in errors, e.g. "SVG source".
+ * @returns The file's bytes.
+ */
+async function readWorkspaceFile(
+  source: string,
+  workspaceRoot: string,
+  maxBytes: number,
+  label: string
+): Promise<Buffer> {
+  const resolvedRoot = await realpath(path.resolve(workspaceRoot));
+  const outsideRoot = () =>
+    new Error(`${label} must be inside the MCP server working directory: ${resolvedRoot}`);
+  const tooLarge = () => new Error(`${label} exceeds the ${maxBytes} byte bridge limit`);
+  const lexicalPath = path.resolve(resolvedRoot, source);
+  if (!isPathInside(lexicalPath, resolvedRoot)) {
+    throw outsideRoot();
+  }
+
+  let resolvedPath: string;
+  try {
+    resolvedPath = await realpath(lexicalPath);
+  } catch {
+    throw new Error(`${label} not found: ${source}`);
+  }
+
+  if (!isPathInside(resolvedPath, resolvedRoot)) {
+    throw outsideRoot();
+  }
+
+  // Read and validate through one descriptor. Re-resolving the caller's path
+  // after open and comparing file identities detects a symlink or directory
+  // swap between the containment check and open without relying on
+  // platform-specific openat/openat2 bindings that Node does not expose.
+  const file = await open(resolvedPath, "r");
+  try {
+    const openedInfo = await file.stat();
+    if (!openedInfo.isFile()) {
+      throw new Error(`${label} is not a regular file: ${source}`);
+    }
+    if (openedInfo.size > maxBytes) {
+      throw tooLarge();
+    }
+
+    let currentPath: string;
+    try {
+      currentPath = await realpath(lexicalPath);
+    } catch {
+      throw new Error(`${label} changed while it was being opened: ${source}`);
+    }
+    if (!isPathInside(currentPath, resolvedRoot)) {
+      throw outsideRoot();
+    }
+
+    const currentInfo = await stat(currentPath);
+    if (!isSameFile(openedInfo, currentInfo)) {
+      throw new Error(`${label} changed while it was being opened: ${source}`);
+    }
+
+    const bytes = await file.readFile();
+    // The file can grow between fstat and the read.
+    if (bytes.length > maxBytes) {
+      throw tooLarge();
+    }
+    return bytes;
+  } finally {
+    await file.close();
+  }
+}
+
+/**
  * Resolves inline SVG markup or reads a workspace-contained SVG file and
  * validates its size and document root before forwarding it to Figma.
  */
 async function loadSvgSource(source: string, workspaceRoot: string): Promise<string> {
-  let svgText: string;
-
-  if (isInlineMarkup(source)) {
-    svgText = source;
-  } else {
-    const resolvedRoot = await realpath(path.resolve(workspaceRoot));
-    const lexicalPath = path.resolve(resolvedRoot, source);
-    if (!isPathInside(lexicalPath, resolvedRoot)) {
-      throw new Error(
-        "SVG source must be inside the MCP server working directory: " + resolvedRoot
+  const svgText = isInlineMarkup(source)
+    ? source
+    : (await readWorkspaceFile(source, workspaceRoot, MAX_SVG_BYTES, "SVG source")).toString(
+        "utf8"
       );
-    }
-
-    let resolvedPath: string;
-    try {
-      resolvedPath = await realpath(lexicalPath);
-    } catch {
-      throw new Error("SVG source not found: " + source);
-    }
-
-    if (!isPathInside(resolvedPath, resolvedRoot)) {
-      throw new Error(
-        "SVG source must be inside the MCP server working directory: " + resolvedRoot
-      );
-    }
-
-    // Read and validate through one descriptor. Re-resolving the caller's path
-    // after open and comparing file identities detects a symlink or directory
-    // swap between the containment check and open without relying on
-    // platform-specific openat/openat2 bindings that Node does not expose.
-    const file = await open(resolvedPath, "r");
-    try {
-      const openedInfo = await file.stat();
-      if (!openedInfo.isFile()) {
-        throw new Error("SVG source is not a regular file: " + source);
-      }
-      if (openedInfo.size > MAX_SVG_BYTES) {
-        throw new Error("SVG source exceeds the " + MAX_SVG_BYTES + " byte bridge limit");
-      }
-
-      let currentPath: string;
-      try {
-        currentPath = await realpath(lexicalPath);
-      } catch {
-        throw new Error("SVG source changed while it was being opened: " + source);
-      }
-      if (!isPathInside(currentPath, resolvedRoot)) {
-        throw new Error(
-          "SVG source must be inside the MCP server working directory: " + resolvedRoot
-        );
-      }
-
-      const currentInfo = await stat(currentPath);
-      if (!isSameFile(openedInfo, currentInfo)) {
-        throw new Error("SVG source changed while it was being opened: " + source);
-      }
-
-      svgText = await file.readFile({ encoding: "utf8" });
-    } finally {
-      await file.close();
-    }
-  }
 
   if (Buffer.byteLength(svgText, "utf8") > MAX_SVG_BYTES) {
     throw new Error("SVG source exceeds the " + MAX_SVG_BYTES + " byte bridge limit");
@@ -1572,23 +1591,18 @@ async function loadImageSourceAsBase64(source: string, workspaceRoot: string): P
 
   const dataUrlMatch = source.match(/^data:.*?;base64,(.+)$/);
   if (dataUrlMatch) {
-    return dataUrlMatch[1];
+    const payload = dataUrlMatch[1];
+    // Computed from the string length and padding, without decoding the payload.
+    const size = Buffer.byteLength(payload, "base64");
+    if (size === 0) throw new Error("Image data URI is empty");
+    if (size > MAX_IMAGE_BYTES) {
+      throw new Error(`Image exceeds ${MAX_IMAGE_BYTES} bytes`);
+    }
+    return payload;
   }
 
-  const resolvedRoot = path.resolve(workspaceRoot);
-  const resolvedPath = path.resolve(resolvedRoot, source);
-  const relativePath = path.relative(resolvedRoot, resolvedPath);
-  const escapesRoot = relativePath.startsWith("..") || path.isAbsolute(relativePath);
-  if (escapesRoot) {
-    throw new Error(
-      `image source must be inside the MCP server working directory: ${resolvedRoot}`
-    );
-  }
-  const bytes = await readFile(resolvedPath);
+  const bytes = await readWorkspaceFile(source, workspaceRoot, MAX_IMAGE_BYTES, "Image source");
   if (bytes.length === 0) throw new Error(`Image source is empty: ${source}`);
-  if (bytes.length > MAX_IMAGE_BYTES) {
-    throw new Error(`Image exceeds ${MAX_IMAGE_BYTES} bytes`);
-  }
   return bytes.toString("base64");
 }
 
@@ -1827,6 +1841,7 @@ async function saveScreenshotItemToFile(
     const bytesWritten = await writeBase64ToFile(
       screenshotExport.base64,
       resolvedOutputPath,
+      workspaceRoot,
       item.overwrite ?? false
     );
 
@@ -1853,27 +1868,90 @@ async function saveScreenshotItemToFile(
 }
 
 /**
- * Writes base64-encoded bytes to a file, creating parent directories as needed.
+ * Resolves the nearest existing ancestor of `target`, symlinks included.
+ * @param target - Absolute path that may not exist yet.
+ * @returns Real path of `target` or of its deepest existing ancestor.
+ */
+async function realpathOfDeepestExisting(target: string): Promise<string> {
+  let current = target;
+  for (;;) {
+    try {
+      return await realpath(current);
+    } catch (err) {
+      const parent = path.dirname(current);
+      if (!isNodeError(err) || err.code !== "ENOENT" || parent === current) throw err;
+      current = parent;
+    }
+  }
+}
+
+/**
+ * Creates `dir` if needed and returns its real path, refusing to create or
+ * write through any directory whose real path leaves the workspace root.
+ * @param dir - Absolute directory path inside the workspace.
+ * @param workspaceRoot - The MCP server working directory.
+ * @returns Real path of the directory.
+ */
+async function ensureWorkspaceDirectory(dir: string, workspaceRoot: string): Promise<string> {
+  const resolvedRoot = await realpath(path.resolve(workspaceRoot));
+  const outsideRoot = () =>
+    new Error(`outputPath must be inside the MCP server working directory: ${resolvedRoot}`);
+  // mkdir follows a symlinked ancestor, so check before creating anything.
+  if (!isPathInside(await realpathOfDeepestExisting(dir), resolvedRoot)) {
+    throw outsideRoot();
+  }
+  await mkdir(dir, { recursive: true });
+  const realDir = await realpath(dir);
+  if (!isPathInside(realDir, resolvedRoot)) {
+    throw outsideRoot();
+  }
+  return realDir;
+}
+
+/**
+ * Writes base64-encoded bytes to a file inside the workspace, creating parent
+ * directories as needed.
  * @param base64 - Base64-encoded file contents.
- * @param outputPath - Destination file path.
+ * @param outputPath - Destination file path, already checked to be inside the workspace.
+ * @param workspaceRoot - The MCP server working directory.
  * @param overwrite - Replace an existing file instead of failing.
  * @returns Number of bytes written.
  */
 async function writeBase64ToFile(
   base64: string,
   outputPath: string,
+  workspaceRoot: string,
   overwrite: boolean
 ): Promise<number> {
   const bytes = Buffer.from(base64, "base64");
-  await mkdir(path.dirname(outputPath), { recursive: true });
-  try {
-    await writeFile(outputPath, bytes, { flag: overwrite ? "w" : "wx" });
-  } catch (err) {
-    if (isNodeError(err) && err.code === "EEXIST") {
-      throw new Error(
-        `File already exists at outputPath: ${outputPath}. Pass overwrite: true to replace it.`
-      );
+  const parentDir = await ensureWorkspaceDirectory(path.dirname(outputPath), workspaceRoot);
+  const fileName = path.basename(outputPath);
+  const destPath = path.join(parentDir, fileName);
+
+  if (!overwrite) {
+    // O_CREAT | O_EXCL refuses any existing entry, including a dangling symlink.
+    try {
+      await writeFile(destPath, bytes, { flag: "wx" });
+    } catch (err) {
+      if (isNodeError(err) && err.code === "EEXIST") {
+        throw new Error(
+          `File already exists at outputPath: ${outputPath}. Pass overwrite: true to replace it.`
+        );
+      }
+      throw err;
     }
+    return bytes.length;
+  }
+
+  // Writing in place would follow a symlink at the destination and truncate the
+  // old file before the new bytes land. rename() swaps the directory entry
+  // itself, symlink or not, and is atomic within one directory.
+  const tempPath = path.join(parentDir, `.${fileName}.${randomUUID()}.tmp`);
+  try {
+    await writeFile(tempPath, bytes, { flag: "wx" });
+    await rename(tempPath, destPath);
+  } catch (err) {
+    await unlink(tempPath).catch(() => {});
     throw err;
   }
   return bytes.length;

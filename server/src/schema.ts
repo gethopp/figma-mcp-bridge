@@ -271,7 +271,8 @@ const NAVIGATIONS = [
   "SCROLL_TO",
 ] as const satisfies readonly Navigation[];
 
-const EASING_TYPES = [
+/** Easings that need no settings, so a bare name is a complete value. */
+const PRESET_EASING_TYPES = [
   "EASE_IN",
   "EASE_OUT",
   "EASE_IN_AND_OUT",
@@ -279,11 +280,15 @@ const EASING_TYPES = [
   "EASE_IN_BACK",
   "EASE_OUT_BACK",
   "EASE_IN_AND_OUT_BACK",
-  "CUSTOM_CUBIC_BEZIER",
   "GENTLE",
   "QUICK",
   "BOUNCY",
   "SLOW",
+] as const satisfies readonly Easing["type"][];
+
+const EASING_TYPES = [
+  ...PRESET_EASING_TYPES,
+  "CUSTOM_CUBIC_BEZIER",
   "CUSTOM_SPRING",
 ] as const satisfies readonly Easing["type"][];
 
@@ -310,7 +315,7 @@ const TRANSITION_DIRECTIONS = [
 
 const easingInput = z
   .union([
-    z.enum(EASING_TYPES).transform((type) => ({ type })),
+    z.enum(PRESET_EASING_TYPES).transform((type) => ({ type })),
     z
       .object({
         type: z.enum(EASING_TYPES),
@@ -338,7 +343,7 @@ const easingInput = z
   ])
   .default("EASE_OUT")
   .describe(
-    "Easing name such as 'EASE_OUT', or { type, ... } for custom curves (default EASE_OUT)"
+    "Preset easing name such as 'EASE_OUT', or { type, ... } for custom curves: CUSTOM_CUBIC_BEZIER and CUSTOM_SPRING need the object form with their settings (default EASE_OUT)"
   );
 
 const transitionDuration = z
@@ -1234,7 +1239,12 @@ export const updateVariableCollectionShape = z.object({
   removeModes: z
     .array(z.string().min(1))
     .optional()
-    .describe("Mode names or ids to remove, with their values. At least one mode must remain."),
+    .describe(
+      "Mode names or ids to remove, with their values. At least one mode must remain. Requires confirm: true."
+    ),
+  confirm: confirmField
+    .optional()
+    .describe("Must be true when removeModes is set, to confirm deleting those modes' values"),
   fileKey: fileKeyField,
 });
 
@@ -1657,6 +1667,15 @@ export const setInstancePropertiesShape = z.object({
   fileKey: fileKeyField,
 });
 
+/** Mirrors the plugin's cap on the variants create_variant_matrix builds in one call. */
+const MAX_VARIANT_COMBINATIONS = 100;
+
+/** Stops multiplying once past the cap, so huge axes never grow the product to Infinity. */
+const exceedsVariantLimit = (axes: Record<string, string[]>) => {
+  let count = 1;
+  return Object.values(axes).some((values) => (count *= values.length) > MAX_VARIANT_COMBINATIONS);
+};
+
 export const createVariantMatrixInput = z.object({
   componentId: createFigmaNodeIdSchema().describe(
     "Standalone COMPONENT to use as the first variant; the other combinations start as copies of it"
@@ -1664,6 +1683,10 @@ export const createVariantMatrixInput = z.object({
   axes: z
     .record(z.string().min(1), z.array(z.string().min(1)).min(1))
     .refine((value) => Object.keys(value).length > 0, "axes needs at least one property")
+    .refine(
+      (value) => !exceedsVariantLimit(value),
+      `axes make more than ${MAX_VARIANT_COMBINATIONS} combinations; split them across several sets`
+    )
     .describe(
       "Variant properties and their values, e.g. { Type: ['Primary', 'Secondary'], State: ['Default', 'Hover'] }. The first property becomes the grid's columns."
     ),
@@ -2353,10 +2376,16 @@ export type ParamlessToolName = {
   [K in PluginToolName]: {} extends PluginParamsMap[K] ? K : never;
 }[PluginToolName];
 
-/** A validated RPC request, keeping each tool name paired with its params. */
+/**
+ * A validated RPC request, keeping each tool name paired with its params. `nodeIds`
+ * holds the ids the schema validated, whichever field (`nodeId`, `nodeIds`,
+ * `componentId` or `rootId`) they arrived in.
+ */
 export type ValidatedRpc = {
-  [K in RpcToolName]: { tool: K; params: RpcParamsMap[K] };
+  [K in RpcToolName]: { tool: K; nodeIds?: string[]; params: RpcParamsMap[K] };
 }[RpcToolName];
+
+type TransportIds = { nodeId?: string; nodeIds?: string[]; componentId?: string; rootId?: string };
 
 const isRpcToolName = (tool: string): tool is RpcToolName =>
   Object.prototype.hasOwnProperty.call(rpcInputSchemas, tool);
@@ -2494,19 +2523,30 @@ export function validateRpc(
   }
 
   // `rpcToArgs` folds the transport-level `nodeIds` into the tool schema's own
-  // id fields so validation can see them. The plugin reads node ids off
-  // `request.nodeIds` instead — which the leader re-attaches from the wire — so
-  // drop them again, along with `fileKey`, which travels beside the params
-  // rather than inside them. Leaving `nodeIds` in the params would leak into
-  // per-tool param handling (e.g. set_node_properties' "has updates" check).
+  // id fields so validation can see them, and a caller may also send those
+  // fields inside `params`. The plugin reads node ids off `request.nodeIds`, so
+  // move the validated ids there and drop them from the params, along with
+  // `fileKey`, which travels beside the params rather than inside them. Leaving
+  // `nodeIds` in the params would leak into per-tool param handling (e.g.
+  // set_node_properties' "has updates" check).
   const {
-    nodeId: _nodeId,
-    nodeIds: _nodeIds,
-    componentId: _componentId,
-    rootId: _rootId,
+    nodeId,
+    nodeIds: parsedNodeIds,
+    componentId,
+    rootId,
     fileKey: _fileKey,
     ...rest
-  } = result.data as Record<string, unknown>;
+  } = result.data as Record<string, unknown> & TransportIds;
+  const singleId = nodeId ?? componentId ?? rootId;
+  // Keep `[]` (set_selection clears) and `undefined` (get_screenshot exports the selection).
+  const validatedNodeIds = parsedNodeIds?.length
+    ? parsedNodeIds
+    : singleId !== undefined
+      ? [singleId]
+      : parsedNodeIds;
   // Safe: `rest` is `tool`'s own schema output minus the transport fields.
-  return { error: null, request: { tool, params: rest } as ValidatedRpc };
+  return {
+    error: null,
+    request: { tool, nodeIds: validatedNodeIds, params: rest } as ValidatedRpc,
+  };
 }

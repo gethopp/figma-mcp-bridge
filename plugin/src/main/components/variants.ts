@@ -115,6 +115,12 @@ const readAxes = (axes: Record<string, string[]>, toolName: string): [string, st
     return [axis, values];
   });
 
+/** Stops multiplying once past the cap, so the check never depends on a huge product. */
+const exceedsVariantLimit = (axes: [string, string[]][]): boolean => {
+  let count = 1;
+  return axes.some(([, values]) => (count *= values.length) > MAX_VARIANT_COMBINATIONS);
+};
+
 /** Every combination of axis values, with the first axis varying fastest. */
 export const variantCombinations = (axes: [string, string[]][]): Record<string, string>[] => {
   const total = axes.reduce((count, [, values]) => count * values.length, 1);
@@ -155,31 +161,33 @@ export const createVariantMatrix = async ({
     throw new Error(`${toolName}: ${baseId} is already a variant of "${base.parent.name}"`);
   }
   const axes = readAxes(params.axes, toolName);
-  const combinations = variantCombinations(axes);
-  if (combinations.length > MAX_VARIANT_COMBINATIONS) {
+  if (exceedsVariantLimit(axes)) {
     throw new Error(
-      `${toolName}: ${combinations.length} combinations exceed the limit of ${MAX_VARIANT_COMBINATIONS}; split the axes across several sets`
+      `${toolName}: axes make more than ${MAX_VARIANT_COMBINATIONS} combinations; split them across several sets`
     );
   }
+  const combinations = variantCombinations(axes);
 
   const baseName = base.name;
   const parent = base.parent ?? figma.currentPage;
-  // The base becomes the first variant; every other combination starts as a copy of it,
-  // kept beside the base so Figma sizes the set from one coordinate space.
-  const variants = combinations.map((_, index) => {
-    if (index === 0) return base;
-    const copy = base.clone();
-    placeAfterSource(base, copy, toolName);
-    return copy;
-  });
-  variants.forEach((variant, index) => {
-    variant.name = variantName(combinations[index]);
-  });
+  const copies: ComponentNode[] = [];
   let set: ComponentSetNode;
   try {
+    // The base becomes the first variant; every other combination starts as a copy of it,
+    // kept beside the base so Figma sizes the set from one coordinate space.
+    // placeAfterSource removes a copy it cannot place, so only placed copies are tracked.
+    combinations.slice(1).forEach(() => {
+      const copy = base.clone();
+      placeAfterSource(base, copy, toolName);
+      copies.push(copy);
+    });
+    const variants = [base, ...copies];
+    variants.forEach((variant, index) => {
+      variant.name = variantName(combinations[index]);
+    });
     set = figma.combineAsVariants(variants, parent);
   } catch (error) {
-    variants.slice(1).forEach((variant) => variant.remove());
+    copies.forEach((copy) => copy.remove());
     base.name = baseName;
     throw error;
   }

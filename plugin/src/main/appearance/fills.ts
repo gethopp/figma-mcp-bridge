@@ -38,7 +38,7 @@ export const clearPaints = async ({ nodeIds, params }: OperationInput<"clear_pai
   const target = params.target ?? "fill";
   return runBatch(toolName, nodeIds, async (nodeId) => {
     const node = await getSceneNodeById(nodeId);
-    const previousPaints = serializePaints(readPaints(node, target));
+    const previousPaints = serializePaints(readPaints(node, target), { includeHidden: true });
     applyPaints(node, [], target);
     const remaining = readPaints(node, target);
     if (typeof remaining === "symbol" || remaining.length > 0) {

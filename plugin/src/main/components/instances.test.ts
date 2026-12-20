@@ -151,6 +151,34 @@ describe("create_instance", () => {
     expect(result).toMatchObject({ mainComponentId: "10:3" });
   });
 
+  test("reports the variant a variant property switched the instance to", async () => {
+    const result = await createInstance({
+      nodeIds: ["10:0"],
+      params: { properties: { State: "Hover" } },
+    });
+    expect(result).toMatchObject({
+      mainComponentId: "10:2",
+      mainComponentName: "Type=Primary, State=Hover",
+    });
+  });
+
+  test("rejects two aliases of one property with different values", async () => {
+    await expect(
+      createInstance({
+        nodeIds: ["10:0"],
+        params: { properties: { Label: "Save", "Label#1:0": "Cancel" } },
+      })
+    ).rejects.toThrow(
+      'create_instance: property "Label#1:0" on I:1 is set twice with different values ("Save" and "Cancel"); pass it once'
+    );
+    expect(removed).toEqual(["I:1"]);
+    const result = await createInstance({
+      nodeIds: ["10:0"],
+      params: { properties: { Label: "Save", "Label#1:0": "Save" } },
+    });
+    expect(result).toMatchObject({ componentProperties: { "Label#1:0": { value: "Save" } } });
+  });
+
   test("lists the variants when the requested one does not exist", async () => {
     await expect(
       createInstance({ nodeIds: ["10:0"], params: { variant: { Type: "Danger" } } })

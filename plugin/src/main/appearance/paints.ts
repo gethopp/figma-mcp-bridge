@@ -72,20 +72,23 @@ export const gradientTransformFromAngle = (degrees: number): Transform => {
   ];
 };
 
-type SerializedSolidPaint = {
+/** Present only on hidden paints, which only restore snapshots include. */
+type PaintVisibility = { visible?: false };
+
+type SerializedSolidPaint = PaintVisibility & {
   type: "SOLID";
   color: string;
   opacity?: number;
 };
 
-type SerializedGradientPaint = {
+type SerializedGradientPaint = PaintVisibility & {
   type: GradientPaintType;
   gradientStops: { color: string; opacity: number; position: number }[];
   gradientTransform: Transform;
   opacity?: number;
 };
 
-type SerializedImagePaint = {
+type SerializedImagePaint = PaintVisibility & {
   type: "IMAGE";
   scaleMode: string;
   imageHash?: string | null;
@@ -104,16 +107,21 @@ const serializeGradientStops = (
     position: stop.position,
   }));
 
-/** Visible solid, gradient and image paints, with colors as hex. */
+/**
+ * Visible solid, gradient and image paints, with colors as hex. `includeHidden` keeps hidden
+ * paints too, marked `visible: false`, for snapshots that must restore every paint.
+ */
 export const serializePaints = (
-  paints: readonly Paint[] | symbol | undefined
+  paints: readonly Paint[] | symbol | undefined,
+  { includeHidden = false }: { includeHidden?: boolean } = {}
 ): SerializedPaint[] | "mixed" => {
   if (typeof paints === "symbol") return "mixed";
   if (!paints || !Array.isArray(paints)) return [];
 
   return paints
-    .filter((paint) => paint.visible !== false)
+    .filter((paint) => includeHidden || paint.visible !== false)
     .flatMap((paint): SerializedPaint[] => {
+      const visibility: PaintVisibility = paint.visible === false ? { visible: false } : {};
       switch (paint.type) {
         case "SOLID":
           return [
@@ -121,6 +129,7 @@ export const serializePaints = (
               type: "SOLID",
               color: toHex(paint.color),
               opacity: paint.opacity,
+              ...visibility,
             },
           ];
         case "GRADIENT_LINEAR":
@@ -133,6 +142,7 @@ export const serializePaints = (
               gradientStops: serializeGradientStops(paint.gradientStops),
               gradientTransform: paint.gradientTransform,
               opacity: paint.opacity,
+              ...visibility,
             },
           ];
         case "IMAGE":
@@ -143,6 +153,7 @@ export const serializePaints = (
               imageHash: paint.imageHash,
               imageTransform: paint.imageTransform,
               opacity: paint.opacity,
+              ...visibility,
             },
           ];
         default:

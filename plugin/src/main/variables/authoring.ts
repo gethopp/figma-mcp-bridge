@@ -4,6 +4,7 @@ import { isRecord, requireConfirm } from "../params";
 import type { OperationInput } from "../registry";
 import { describeCollection, describeVariable } from "./collections";
 import { createVariableResolver, resolveMode } from "./resolve";
+import type { Mode } from "./resolve";
 
 /** Motion variable types (EASING, TIMING) are not authored by these tools. */
 type TokenType = Extract<VariableResolvedDataType, "COLOR" | "FLOAT" | "STRING" | "BOOLEAN">;
@@ -72,16 +73,32 @@ export const updateVariableCollection = async ({
 }: OperationInput<"update_variable_collection">) => {
   const toolName = "update_variable_collection";
   requireFigmaDesign(toolName);
+  if ((params.removeModes?.length ?? 0) > 0) {
+    requireConfirm(params, toolName);
+  }
   const resolver = createVariableResolver(toolName);
   const collection = await resolver.collection(params.collection);
   const addModes = params.addModes ?? [];
-  const removeModes = (params.removeModes ?? []).map((ref) =>
-    resolveMode(collection, ref, toolName)
-  );
+  // A mode passed by both name and id is removed once.
+  const removeModes = [
+    ...new Map(
+      (params.removeModes ?? []).map((ref) => {
+        const mode = resolveMode(collection, ref, toolName);
+        return [mode.modeId, mode];
+      })
+    ).values(),
+  ];
+  const removeIds = new Set(removeModes.map(({ modeId }) => modeId));
   const renameModes = (params.renameModes ?? []).map(({ from, to }) => ({
     mode: resolveMode(collection, from, toolName),
     to,
   }));
+  const renamedAndRemoved = renameModes.find(({ mode }) => removeIds.has(mode.modeId));
+  if (renamedAndRemoved) {
+    throw new Error(
+      `${toolName}: mode "${renamedAndRemoved.mode.name}" is in both renameModes and removeModes`
+    );
+  }
   const { name } = params;
   if (collection.modes.length + addModes.length - removeModes.length < 1) {
     throw new Error(`${toolName}: a collection must keep at least one mode`);
@@ -94,19 +111,47 @@ export const updateVariableCollection = async ({
   for (const { mode, to } of renameModes) {
     collection.renameMode(mode.modeId, to);
   }
-  const addedModes = addModes.map((mode) => ({
-    modeId: addModeWithHint(collection, mode, toolName),
-    name: mode,
-  }));
-  for (const mode of removeModes) {
+
+  const removedModes: Mode[] = [];
+  const removeMode = (mode: Mode) => {
     collection.removeMode(mode.modeId);
+    removedModes.push(mode);
+  };
+  const addedModes: Mode[] = [];
+  const addMode = (modeName: string) => {
+    try {
+      addedModes.push({ modeId: addModeWithHint(collection, modeName, toolName), name: modeName });
+    } catch (error) {
+      if (removedModes.length === 0) throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      const removed = removedModes.map((mode) => `"${mode.name}"`).join(", ");
+      throw new Error(
+        `${message} The collection was partly updated; removed modes and their values: ${removed}. Re-read it with get_variable_defs before retrying.`
+      );
+    }
+  };
+
+  // Removing first lets a caller replace a mode at the plan's mode limit. A collection
+  // cannot drop to zero modes, so when every existing mode goes, the last one is removed
+  // only after the first new mode exists (the keep-one check above guarantees there is one).
+  const lastExisting =
+    removeModes.length === collection.modes.length
+      ? removeModes[removeModes.length - 1]
+      : undefined;
+  removeModes.filter((mode) => mode !== lastExisting).forEach(removeMode);
+  if (lastExisting) {
+    addMode(addModes[0]);
+    removeMode(lastExisting);
+    addModes.slice(1).forEach(addMode);
+  } else {
+    addModes.forEach(addMode);
   }
   return {
     collectionId: collection.id,
     previous,
     ...describeCollection(collection),
     addedModes,
-    removedModes: removeModes,
+    removedModes,
   };
 };
 
@@ -340,10 +385,11 @@ export const updateVariables = async ({ params }: OperationInput<"update_variabl
     await checkAliases(item.values, item.type, item.where, toolName, findTarget);
   }
 
-  const nameOf = nameLookup([...planned.map(({ variable }) => variable), ...aliasTargets.values()]);
-  const results = planned.map((item) => {
+  const involved = [...planned.map(({ variable }) => variable), ...aliasTargets.values()];
+  const previousNameOf = nameLookup(involved);
+  const previous = planned.map(({ variable }) => describeVariable(variable, previousNameOf));
+  for (const item of planned) {
     const { variable } = item;
-    const previous = describeVariable(variable, nameOf);
     if (item.name !== undefined) variable.name = item.name;
     applyMetadata(variable, item);
     for (const [modeId, value] of item.values) {
@@ -355,8 +401,13 @@ export const updateVariables = async ({ params }: OperationInput<"update_variabl
       if (!target) throw new Error(`${toolName}: alias target "${value.ref}" not found`);
       variable.setValueForMode(modeId, figma.variables.createVariableAlias(target));
     }
-    return { previous, ...describeVariable(variable, nameOf) };
-  });
+  }
+  // Read names again: a rename above changes the aliasName other variables report.
+  const nameOf = nameLookup(involved);
+  const results = planned.map(({ variable }, index) => ({
+    previous: previous[index],
+    ...describeVariable(variable, nameOf),
+  }));
   return { updatedCount: results.length, results };
 };
 

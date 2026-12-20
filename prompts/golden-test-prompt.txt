@@ -24,7 +24,7 @@ PHASE 0 — RECON
 PHASE 1 — DESIGN TOKENS (VARIABLES)
 =====================================================================
 1.1 Create a variable collection named "Theme" with two modes: "Light" and "Dark".
-    PLAN LIMIT FALLBACK: free Figma plans allow one mode per collection. If adding "Dark" is refused for that reason, keep "Theme" with the single mode "Light", mark 1.1 PARTIAL ("plan allows 1 mode"), and continue in SINGLE-THEME MODE for the rest of the run:
+    PLAN LIMIT FALLBACK: free Figma plans allow one mode per collection. If adding "Dark" is refused for that reason, the tool removes the half-made collection, so create "Theme" again with modes: ["Light"] only, mark 1.1 PARTIAL ("plan allows 1 mode"), and continue in SINGLE-THEME MODE for the rest of the run:
       - give variables only their Light values;
       - skip every Dark-only step (each one says so below) and mark it "SKIPPED — plan allows 1 mode";
       - do not work around it with a second collection or hand-recolored copies.
@@ -126,7 +126,7 @@ PHASE 5 — DASHBOARD SCREEN (LIGHT)
 PHASE 6 — DARK THEME
 =====================================================================
 In single-theme mode, skip this whole phase: mark 6.1, 6.2 and 6.3 "SKIPPED — plan allows 1 mode" and go to Phase 7.
-6.1 Duplicate "Dashboard / Light" with an offset of 200px to the right; rename it "Dashboard / Dark".
+6.1 Duplicate "Dashboard / Light" with offsetX 1640 (its 1440px width plus a 200px gap) so the copies do not overlap; rename it "Dashboard / Dark".
 6.2 Set the Theme collection's mode on "Dashboard / Dark" to "Dark". Do NOT recolor anything by hand: every color must flip purely through the variable mode.
 6.3 Screenshot both dashboards side by side and confirm the colors switched. List any layer that did NOT switch (that means it was hard-coded instead of bound) and fix it by binding it.
 

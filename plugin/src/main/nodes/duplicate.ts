@@ -15,56 +15,63 @@ const cloneNode = async (
   return { source, clone };
 };
 
-export const duplicateNodes = async ({ nodeIds }: OperationInput<"duplicate_nodes">) => {
+/**
+ * Duplicates each node and describes the copy with `finish`. A single node throws on failure;
+ * a batch keeps the copies it made and reports the nodes it could not duplicate.
+ */
+const duplicateEach = async <T>(
+  toolName: string,
+  nodeIds: string[],
+  finish: (source: SceneNode, clone: SceneNode) => T
+) => {
   if (nodeIds.length === 0) {
-    throw new Error("nodeIds is required for duplicate_nodes");
+    throw new Error(`nodeIds is required for ${toolName}`);
   }
 
-  const duplicates = [];
+  const duplicates: T[] = [];
+  const errors: Array<{ nodeId: string; error: string }> = [];
   for (const nodeId of nodeIds) {
-    const { source, clone } = await cloneNode(nodeId, "duplicate_nodes");
-    duplicates.push({
-      sourceNodeId: source.id,
-      nodeId: clone.id,
-      nodeName: clone.name,
-      parentId: clone.parent?.id,
-    });
+    try {
+      const { source, clone } = await cloneNode(nodeId, toolName);
+      duplicates.push(finish(source, clone));
+    } catch (error) {
+      if (nodeIds.length === 1) throw error;
+      errors.push({ nodeId, error: error instanceof Error ? error.message : String(error) });
+    }
   }
 
   return {
     duplicatedCount: duplicates.length,
     duplicates,
+    ...(errors.length > 0 ? { failedCount: errors.length, errors } : {}),
   };
 };
+
+export const duplicateNodes = async ({ nodeIds }: OperationInput<"duplicate_nodes">) =>
+  duplicateEach("duplicate_nodes", nodeIds, (source, clone) => ({
+    sourceNodeId: source.id,
+    nodeId: clone.id,
+    nodeName: clone.name,
+    parentId: clone.parent?.id,
+  }));
 
 export const duplicateWithOffset = async ({
   nodeIds,
   params,
 }: OperationInput<"duplicate_with_offset">) => {
-  if (nodeIds.length === 0) {
-    throw new Error("nodeIds is required for duplicate_with_offset");
-  }
   const { offsetX, offsetY } = params;
-
-  const duplicates = [];
-  for (const nodeId of nodeIds) {
-    const { source, clone } = await cloneNode(nodeId, "duplicate_with_offset");
+  return duplicateEach("duplicate_with_offset", nodeIds, (source, clone) => {
     if ("x" in clone && "y" in clone) {
       clone.x = clone.x + offsetX;
       clone.y = clone.y + offsetY;
     }
-    duplicates.push({
+    return {
       sourceNodeId: source.id,
       nodeId: clone.id,
       nodeName: clone.name,
       parentId: clone.parent?.id,
       x: "x" in clone ? clone.x : undefined,
       y: "y" in clone ? clone.y : undefined,
-    });
-  }
-
-  return {
-    duplicatedCount: duplicates.length,
-    duplicates,
-  };
+    };
+  });
 };

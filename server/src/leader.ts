@@ -129,7 +129,8 @@ export class Leader {
 
         // Forward the schema's output, not the caller's raw object: schemas may
         // normalise input (e.g. the create_* field aliases), and the plugin only
-        // understands the canonical spelling.
+        // understands the canonical spelling. The same goes for node ids, which
+        // may have been validated from `params.nodeId` rather than the wire.
         const { request } = validation;
         const fileKey = rpcReq.fileKey;
 
@@ -148,7 +149,7 @@ export class Leader {
 
         const resp = await this.bridge.sendWithParams(
           request.tool,
-          rpcReq.nodeIds,
+          request.nodeIds,
           request.params,
           fileKey
         );
