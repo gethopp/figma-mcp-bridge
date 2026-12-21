@@ -110,6 +110,9 @@ body {
 }
 
 .info-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--text-value);
 }
 
@@ -175,4 +178,48 @@ body {
   font-size: 10px;
   line-height: 1.4;
   text-align: right;
+}
+
+.jump {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 6px;
+  color: var(--text-label);
+  font-size: 12px;
+}
+
+.jump label,
+.jump span {
+  grid-column: 1 / -1;
+}
+
+.jump input,
+.jump button {
+  padding: 5px 9px;
+  border: 1px solid var(--badge-border);
+  border-radius: 5px;
+  font: inherit;
+}
+
+.jump input {
+  min-width: 0;
+  background: var(--toggle-hover);
+  color: var(--text-value);
+}
+
+.jump input::placeholder {
+  color: var(--text-label);
+}
+
+.jump button {
+  cursor: pointer;
+}
+
+.jump span {
+  color: #fda29b;
+  line-height: 16px;
+  min-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }

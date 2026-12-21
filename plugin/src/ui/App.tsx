@@ -8,6 +8,9 @@ import type { PluginStatus, ServerRequest, UiMessage } from "../shared/protocol"
 const WS_BASE_URL = import.meta.env.VITE_FIGMA_BRIDGE_WS || "ws://localhost:1994/ws";
 
 export default function App() {
+  const [nodeId, setNodeId] = useState("");
+  const [jumpError, setJumpError] = useState("");
+  const [jumping, setJumping] = useState(false);
   const [connected, setConnected] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [status, setStatus] = useState<PluginStatus>({
@@ -44,6 +47,12 @@ export default function App() {
 
       if (msg.type === "ui-collapse-state") {
         setCollapsed(msg.payload?.collapsed === true);
+        return;
+      }
+
+      if (msg.type === "jump-result") {
+        setJumping(false);
+        setJumpError(msg.error ?? "");
         return;
       }
 
@@ -185,6 +194,38 @@ export default function App() {
             <span className="info-value">{status.selectionCount} node(s)</span>
           </div>
         </div>
+
+        <form
+          className="jump"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (jumping) return;
+            setJumping(true);
+            setJumpError("");
+            parent.postMessage(
+              { pluginMessage: { type: "jump-to-node", nodeId } satisfies UiMessage },
+              "*"
+            );
+          }}
+        >
+          <label htmlFor="node-id">Jump to node</label>
+          <input
+            id="node-id"
+            placeholder="123:456 or 123-456"
+            value={nodeId}
+            readOnly={jumping}
+            onChange={(event) => {
+              setNodeId(event.target.value);
+              setJumpError("");
+            }}
+          />
+          <button disabled={jumping} type="submit">
+            Jump
+          </button>
+          <span role="alert" title={jumpError}>
+            {jumpError}
+          </span>
+        </form>
 
         <div className="footer">
           {statusBadge}
