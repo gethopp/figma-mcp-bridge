@@ -211,7 +211,7 @@ export default function App() {
           <label htmlFor="node-id">Jump to node</label>
           <input
             id="node-id"
-            placeholder="123:456 or 123-456"
+            placeholder="123:456 or I12:34;56:78"
             value={nodeId}
             readOnly={jumping}
             onChange={(event) => {

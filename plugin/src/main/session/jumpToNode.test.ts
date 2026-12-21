@@ -5,7 +5,7 @@ afterEach(() => {
   Reflect.deleteProperty(globalThis, "figma");
 });
 
-function setup() {
+function setup(targetId = "2:2") {
   type Page = { id: string; type: string; selection: unknown[] };
   const original: Page = { id: "1:1", type: "PAGE", selection: ["original"] };
   const target: Page = { id: "2:1", type: "PAGE", selection: [] };
@@ -16,7 +16,7 @@ function setup() {
     async getNodeByIdAsync(id: string) {
       events.push(id);
       if (id === "2:1") return target;
-      return id === "2:2" ? node : null;
+      return id === targetId ? node : null;
     },
     async setCurrentPageAsync(page: Page) {
       await Promise.resolve();
@@ -44,9 +44,17 @@ test("switches to a nested node's page before selecting and zooming", async () =
   expect(events).toEqual(["2:2", "switch", "zoom", "2:2", "zoom"]);
 });
 
+test("passes instance child IDs unchanged to Figma", async () => {
+  for (const id of ["I12:34;56:78", "I1:2;3:4;5:6"]) {
+    const { events } = setup(id);
+    await jumpToNode(id);
+    expect(events).toEqual([id, "switch", "zoom"]);
+  }
+});
+
 test("invalid IDs, missing nodes and pages leave the session unchanged", async () => {
   const { api, original, target, events } = setup();
-  for (const id of ["", "abc", "2:2:3", "2-"]) {
+  for (const id of ["", "abc", "2:2:3", "2-", "I1:2", "I1:2;3-4", "I1:2;3:4;"]) {
     await expect(jumpToNode(id)).rejects.toThrow("Enter a node ID");
   }
   for (const id of ["9:9", "2:1"]) {
