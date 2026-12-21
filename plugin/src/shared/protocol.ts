@@ -21,6 +21,7 @@ export type PluginStatus = {
 
 /** Messages the UI posts to the plugin sandbox. */
 export type UiMessage =
+  | { type: "jump-to-node"; nodeId: string }
   | { type: "ui-ready" }
   | { type: "request-ui-state" }
   | { type: "set-ui-collapsed"; collapsed: boolean }
@@ -30,4 +31,5 @@ export type UiMessage =
 export type PluginMessage =
   | { type: "plugin-status"; payload: PluginStatus }
   | { type: "ui-collapse-state"; payload: { collapsed: boolean } }
+  | { type: "jump-result"; error?: string }
   | PluginResponse;
