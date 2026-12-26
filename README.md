@@ -1,6 +1,8 @@
 # Figma MCP Bridge
 
 [![Pairing with Hopp](https://gethopp.app/git/hopp-shield.svg?ref=hopp-repo)](https://gethopp.app)
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-gethopp-figma-mcp-bridge-6e5c9787/badge.svg)](https://www.tensorblock.co/mcp/servers/github-gethopp-figma-mcp-bridge-6e5c9787)
+
 
 - [Demo](#demo)
 - [Quick Start](#quick-start)
