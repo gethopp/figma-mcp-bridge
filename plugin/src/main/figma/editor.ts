@@ -1,3 +1,16 @@
+export const isBuzz = (): boolean => figma.editorType === "buzz";
+
+export const requireBuzz = (toolName: string): void => {
+  if (!isBuzz()) {
+    throw new Error(`${toolName} is only available in Figma Buzz`);
+  }
+  if (!figma.buzz || typeof figma.getCanvasGrid !== "function") {
+    throw new Error(
+      `${toolName} requires the Buzz API. Update Figma Desktop and reload the plugin.`
+    );
+  }
+};
+
 export const isFigJam = (): boolean => figma.editorType === "figjam";
 
 /**
@@ -34,6 +47,9 @@ export const requireFigmaDesign = (toolName: string): void => {
 };
 
 export const requirePrototypes = (toolName: string): void => {
+  if (isBuzz()) {
+    throw new Error(`${toolName} is not available in Figma Buzz`);
+  }
   if (isFigJam()) {
     throw new Error(`${toolName} is not available in FigJam (FigJam files have no prototypes)`);
   }

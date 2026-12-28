@@ -158,3 +158,38 @@ describe("duplicate_with_offset", () => {
     });
   });
 });
+
+describe("Buzz grid copies", () => {
+  test("inserts after the source and keeps nested layers in their parent", async () => {
+    const asset = frame("1:1", page);
+    const moves: unknown[] = [];
+    Object.assign(figma, {
+      editorType: "buzz",
+      buzz: {},
+      getCanvasGrid: () => [[], [asset]],
+      moveNodesToCoord: (...args: unknown[]) => moves.push(args),
+    });
+    const nested = container("1:1", "FRAME");
+    frame("1:2", nested);
+    await duplicateNodes({ nodeIds: ["1:1", "1:2"], params: {} });
+    expect(moves).toEqual([[["100:0"], 1, 1]]);
+    expect(nested.children.map((node) => node.id)).toEqual(["1:2", "101:0"]);
+  });
+
+  test("rejects grid offsets before cloning and cleans up a failed grid insertion", async () => {
+    const asset = frame("1:1", page);
+    Object.assign(figma, {
+      editorType: "buzz",
+      buzz: {},
+      getCanvasGrid: () => [[asset]],
+      moveNodesToCoord: () => {
+        throw new Error("locked");
+      },
+    });
+    await expect(
+      duplicateWithOffset({ nodeIds: ["1:1"], params: { offsetX: 1, offsetY: 2 } })
+    ).rejects.toThrow("Use duplicate_nodes");
+    await expect(duplicateNodes({ nodeIds: ["1:1"], params: {} })).rejects.toThrow("locked");
+    expect(removed).toEqual(["100:0"]);
+  });
+});

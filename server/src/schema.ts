@@ -1793,6 +1793,22 @@ export const toolInputSchemas = {
     fileKey: fileKeyField,
   }),
 
+  get_buzz_assets: z.object({
+    fileKey: fileKeyField,
+  }),
+
+  get_buzz_asset_content: z.object({
+    nodeId: createFigmaNodeIdSchema().describe("Grid asset ID from get_buzz_assets"),
+    fileKey: fileKeyField,
+  }),
+
+  smart_resize_buzz_asset: z.object({
+    nodeId: createFigmaNodeIdSchema().describe("Grid asset ID from get_buzz_assets"),
+    width: z.number().positive().describe("Target asset width in pixels"),
+    height: z.number().positive().describe("Target asset height in pixels"),
+    fileKey: fileKeyField,
+  }),
+
   get_layout_tree: z.object({
     rootId: createFigmaNodeIdSchema(),
     maxNodes: z.number().int().min(1).max(10000).optional(),
@@ -1807,7 +1823,7 @@ export const toolInputSchemas = {
       .boolean()
       .optional()
       .describe(
-        "When true, adds a `prototype` field with the reactions on this node and its descendants (the scan get_prototype_connections returns). Not available in FigJam."
+        "When true, adds a `prototype` field with the reactions on this node and its descendants (the scan get_prototype_connections returns). Not available in FigJam or Buzz."
       ),
     fileKey: fileKeyField,
   }),
@@ -2401,6 +2417,9 @@ const rpcToArgs: Record<
 > = {
   get_document: (_nodeIds, params) => ({ ...params }),
   get_selection: (_nodeIds, params) => ({ ...params }),
+  get_buzz_assets: (_nodeIds, params) => ({ ...params }),
+  get_buzz_asset_content: (nodeIds, params) => ({ ...params, nodeId: nodeIds?.[0] }),
+  smart_resize_buzz_asset: (nodeIds, params) => ({ ...params, nodeId: nodeIds?.[0] }),
   get_layout_tree: (nodeIds, params) => ({ ...params, rootId: nodeIds?.[0] }),
   get_node: (nodeIds, params) => ({ ...params, nodeId: nodeIds?.[0] }),
   get_prototype_connections: (nodeIds, params) => ({ ...params, nodeId: nodeIds?.[0] }),

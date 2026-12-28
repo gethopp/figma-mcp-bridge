@@ -72,6 +72,7 @@ const WRITE_TOOLS = new Set([
   "set_text_properties",
   "set_timeline_duration",
   "set_variable_mode",
+  "smart_resize_buzz_asset",
   "ungroup_node",
   "update_style",
   "update_variable_collection",

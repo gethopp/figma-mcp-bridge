@@ -47,11 +47,12 @@ function resolveHost(): string {
 const HOST = resolveHost();
 
 const INSTRUCTIONS = [
-  "Live bridge to open Figma Desktop files (Figma Design, Dev Mode read-only, FigJam). Prefer dedicated tools over run_script.",
+  "Live bridge to open Figma Desktop files (Figma Design, Dev Mode read-only, FigJam, Buzz). Prefer dedicated tools over run_script.",
   "",
   "Workflow & multi-file:",
   "- Start with list_files and get_metadata to check connected files, editorType, and pages. Never pass a fileKey parsed from a Figma URL (Desktop dev plugins often use session keys like 'unsaved-...'); omit fileKey when one file is connected, or use an exact fileKey from list_files.",
   '- Node IDs use colon format ("12:34") or instance-sublayer format ("I12:34;56:78"), never hyphens.',
+  "- In Buzz, start with get_buzz_assets. Use create_frame without parentId or x/y to append an asset, then pass its nodeId as parentId for layers. Use get_buzz_asset_content to inspect fields and smart_resize_buzz_asset to adapt a copy made with duplicate_nodes.",
   "- create_page defaults to setAsCurrent: false. Pass setAsCurrent: true if you will use selection, viewport, or get_design_context on it; otherwise pass the returned pageId as parentId.",
   "",
   "Fewer calls & fewer tokens:",

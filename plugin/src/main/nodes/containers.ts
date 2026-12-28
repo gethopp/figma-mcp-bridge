@@ -1,9 +1,22 @@
 import { applySolidPaint } from "../appearance/fills";
+import { isBuzz, requireBuzz } from "../figma/editor";
 import { appendToParentIfProvided, positionNode } from "../figma/placement";
 import type { OperationInput } from "../registry";
 
 export const createFrame = async ({ params }: OperationInput<"create_frame">) => {
-  const frame = figma.createFrame();
+  // Page-level frames need a grid slot to appear in Buzz asset view.
+  // https://developers.figma.com/docs/plugins/working-in-buzz/
+  const gridAsset =
+    isBuzz() && (params.parentId === undefined || params.parentId === figma.currentPage.id);
+  if (gridAsset) {
+    requireBuzz("create_frame");
+    if (params.x !== undefined || params.y !== undefined) {
+      throw new Error(
+        "create_frame: omit x and y for Buzz assets. The grid controls their position."
+      );
+    }
+  }
+  const frame = gridAsset ? figma.buzz.createFrame() : figma.createFrame();
 
   if (params.name !== undefined) {
     frame.name = params.name;
@@ -18,8 +31,10 @@ export const createFrame = async ({ params }: OperationInput<"create_frame">) =>
     applySolidPaint(frame, params.fillHex, fillOpacity);
   }
 
-  await appendToParentIfProvided(frame, params.parentId);
-  positionNode(frame, params.x, params.y);
+  if (!gridAsset) {
+    await appendToParentIfProvided(frame, params.parentId);
+    positionNode(frame, params.x, params.y);
+  }
 
   return {
     nodeId: frame.id,

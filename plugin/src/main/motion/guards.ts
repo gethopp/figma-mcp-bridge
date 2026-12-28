@@ -1,7 +1,10 @@
-import { isFigJam } from "../figma/editor";
+import { isBuzz, isFigJam } from "../figma/editor";
 import { getSceneNodeById } from "../figma/lookup";
 
 export const requireMotion = (): void => {
+  if (isBuzz()) {
+    throw new Error("Motion/animation is not available in Figma Buzz");
+  }
   if (isFigJam()) {
     throw new Error("Motion/animation is not available in FigJam");
   }

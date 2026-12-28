@@ -140,7 +140,7 @@ interface SaveScreenshotItemResult {
 export function registerTools(server: McpServer, node: Node, port: number): void {
   server.tool(
     "list_files",
-    "List all currently connected Figma/FigJam files. Returns fileKey and fileName for each. Use the fileKey to target a specific file in other tools.",
+    "List all connected files across Figma Design, Dev Mode, FigJam and Buzz. Returns fileKey and fileName for each. Use the fileKey to target a specific file in other tools.",
     async (): Promise<ToolResult> => {
       try {
         let files = node.listConnectedFiles();
@@ -185,6 +185,43 @@ export function registerTools(server: McpServer, node: Node, port: number): void
   );
 
   server.tool(
+    "get_buzz_assets",
+    "Read the current Buzz grid in row order, including asset IDs, names, types, sizes, view and focused ID. Figma Buzz only.",
+    toolInputSchemas.get_buzz_assets.shape,
+    async (args): Promise<ToolResult> => {
+      const parsed = parseToolInput(toolInputSchemas.get_buzz_assets, args);
+      if (!parsed.success) return parsed.error;
+      return renderResponse(() => node.send("get_buzz_assets", undefined, parsed.data.fileKey));
+    }
+  );
+
+  server.tool(
+    "get_buzz_asset_content",
+    "Read text values and media types, hashes and layer IDs for one grid asset from get_buzz_assets. Figma Buzz only.",
+    toolInputSchemas.get_buzz_asset_content.shape,
+    async (args): Promise<ToolResult> => {
+      const parsed = parseToolInput(toolInputSchemas.get_buzz_asset_content, args);
+      if (!parsed.success) return parsed.error;
+      const { nodeId, fileKey } = parsed.data;
+      return renderResponse(() => node.send("get_buzz_asset_content", [nodeId], fileKey));
+    }
+  );
+
+  server.tool(
+    "smart_resize_buzz_asset",
+    "Resize one grid asset in place with Buzz smart resize. Pass its nodeId and positive width and height in pixels. Returns previous and resulting dimensions. Figma Buzz only.",
+    toolInputSchemas.smart_resize_buzz_asset.shape,
+    async (args): Promise<ToolResult> => {
+      const parsed = parseToolInput(toolInputSchemas.smart_resize_buzz_asset, args);
+      if (!parsed.success) return parsed.error;
+      const { nodeId, fileKey, ...params } = parsed.data;
+      return renderResponse(() =>
+        node.sendWithParams("smart_resize_buzz_asset", [nodeId], params, fileKey)
+      );
+    }
+  );
+
+  server.tool(
     "get_layout_tree",
     "Read absolute node transforms and layout bounds for a capture root. Separate screenshot calls are non-atomic.",
     toolInputSchemas.get_layout_tree.shape,
@@ -194,7 +231,7 @@ export function registerTools(server: McpServer, node: Node, port: number): void
 
   server.tool(
     "get_node",
-    "Get a specific Figma/FigJam node by ID. Accepts top-level IDs like '4029:12345' and instance-child IDs like 'I12740:17806;12740:17793'. Never use hyphens. Pass includePrototype: true to also get the prototype interactions on the node and its descendants. When multiple files are connected, specify fileKey.",
+    "Get a specific node by ID. Accepts top-level IDs like '4029:12345' and instance-child IDs like 'I12740:17806;12740:17793'. Never use hyphens. Pass includePrototype: true to also get the prototype interactions on the node and its descendants. When multiple files are connected, specify fileKey.",
     toolInputSchemas.get_node.shape,
     async ({ nodeId, fileKey, ...params }): Promise<ToolResult> => {
       return renderResponse(() => node.sendWithParams("get_node", [nodeId], params, fileKey));
@@ -203,7 +240,7 @@ export function registerTools(server: McpServer, node: Node, port: number): void
 
   server.tool(
     "get_prototype_connections",
-    "Read-only. List the prototype interactions on a node and all its descendants, including instance sublayers. Each reaction is Figma's own trigger and actions (navigate/swap/overlay/scroll-to/change-to, back, close, URL, set variable/mode, conditional blocks, media), with each destination resolved to its name, screen, and page, and variables and modes resolved to names. Also returns the page's flow starting points. Not available in FigJam. When multiple files are connected, specify fileKey.",
+    "Read-only. List the prototype interactions on a node and all its descendants, including instance sublayers. Each reaction is Figma's own trigger and actions (navigate/swap/overlay/scroll-to/change-to, back, close, URL, set variable/mode, conditional blocks, media), with each destination resolved to its name, screen, and page, and variables and modes resolved to names. Also returns the page's flow starting points. Not available in FigJam or Buzz. When multiple files are connected, specify fileKey.",
     toolInputSchemas.get_prototype_connections.shape,
     async ({ nodeId, fileKey, ...params }): Promise<ToolResult> => {
       return renderResponse(() =>
@@ -219,7 +256,7 @@ export function registerTools(server: McpServer, node: Node, port: number): void
 
   server.tool(
     "trace_prototype_flow",
-    "Read-only. Follow prototype navigation breadth-first from a screen: returns the screens reached (with depth and the node that reached them) and every interaction edge with its source node, trigger, action, enclosing conditional branches, and destination screen. Screens reached again are marked as revisits; unresolvable destinations are listed. Not available in FigJam. When multiple files are connected, specify fileKey.",
+    "Read-only. Follow prototype navigation breadth-first from a screen: returns the screens reached (with depth and the node that reached them) and every interaction edge with its source node, trigger, action, enclosing conditional branches, and destination screen. Screens reached again are marked as revisits; unresolvable destinations are listed. Not available in FigJam or Buzz. When multiple files are connected, specify fileKey.",
     toolInputSchemas.trace_prototype_flow.shape,
     async ({ nodeId, fileKey, ...params }): Promise<ToolResult> => {
       return renderResponse(() =>
@@ -239,7 +276,7 @@ export function registerTools(server: McpServer, node: Node, port: number): void
 
   server.tool(
     "get_metadata",
-    "Get metadata about the current Figma/FigJam document including file name, pages, and current page info. When multiple files are connected, specify fileKey.",
+    "Get the editor type (figma, dev, figjam or buzz), file name, pages and current page info. When multiple files are connected, specify fileKey.",
     toolInputSchemas.get_metadata.shape,
     async ({ fileKey }): Promise<ToolResult> => {
       return renderResponse(() => node.send("get_metadata", undefined, fileKey));
@@ -784,7 +821,7 @@ export function registerTools(server: McpServer, node: Node, port: number): void
 
   server.tool(
     "create_frame",
-    "Create a new frame, optionally inside a specified parent. You can set name, size, position, and a solid fill. When multiple files are connected, specify fileKey.",
+    "Create a new frame, optionally inside a specified parent. You can set name, size, position, and a solid fill. In Buzz omit x/y for top-level frames to append a grid asset. Pass an asset ID as parentId for nested frames. When multiple files are connected, specify fileKey.",
     createFrameInput.shape,
     async (args): Promise<ToolResult> => {
       const parsed = parseToolInput(toolInputSchemas.create_frame, args);
@@ -974,7 +1011,7 @@ export function registerTools(server: McpServer, node: Node, port: number): void
 
   server.tool(
     "duplicate_nodes",
-    "Duplicate one or more nodes in place. The duplicates remain under the same parent as the originals. Works in both Figma and FigJam. When multiple files are connected, specify fileKey.",
+    "Duplicate one or more nodes in place. In Buzz each grid copy goes next to its source. The duplicates remain under the same parent as the originals. Works in Figma Design, FigJam and Buzz. When multiple files are connected, specify fileKey.",
     toolInputSchemas.duplicate_nodes.shape,
     async ({ nodeIds, fileKey }): Promise<ToolResult> => {
       return renderResponse(() => node.send("duplicate_nodes", nodeIds, fileKey));
@@ -983,7 +1020,7 @@ export function registerTools(server: McpServer, node: Node, port: number): void
 
   server.tool(
     "duplicate_with_offset",
-    "Duplicate nodes and move each duplicate by a fixed offset in one call. Returns the mapping from source node IDs to duplicate node IDs. Works in both Figma and FigJam. When multiple files are connected, specify fileKey.",
+    "Duplicate nodes and move each duplicate by a fixed offset in one call. Use duplicate_nodes for Buzz grid assets. Returns the mapping from source node IDs to duplicate node IDs. Works in both Figma and FigJam. When multiple files are connected, specify fileKey.",
     duplicateWithOffsetInput.shape,
     async ({ nodeIds, offsetX, offsetY, fileKey }): Promise<ToolResult> => {
       return renderResponse(() =>
