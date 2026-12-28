@@ -78,6 +78,7 @@ body {
 .body {
   flex: 1;
   min-height: 0;
+  overflow: auto;
   padding: 14px;
   display: flex;
   flex-direction: column;
@@ -118,6 +119,8 @@ body {
 
 .footer {
   display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
   justify-content: space-between;
   align-items: flex-end;
 }
@@ -157,6 +160,7 @@ body {
 
 .branding {
   display: flex;
+  margin-left: auto;
   flex-direction: column;
   align-items: flex-end;
   gap: 4px;
