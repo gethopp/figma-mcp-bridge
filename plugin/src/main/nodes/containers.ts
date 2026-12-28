@@ -9,7 +9,7 @@ export const createFrame = async ({ params }: OperationInput<"create_frame">) =>
   const gridAsset =
     isBuzz() && (params.parentId === undefined || params.parentId === figma.currentPage.id);
   if (gridAsset) {
-    requireBuzz("create_frame");
+    requireBuzz("create_frame", "createFrame");
     if (params.x !== undefined || params.y !== undefined) {
       throw new Error(
         "create_frame: omit x and y for Buzz assets. The grid controls their position."
@@ -18,22 +18,19 @@ export const createFrame = async ({ params }: OperationInput<"create_frame">) =>
   }
   const frame = gridAsset ? figma.buzz.createFrame() : figma.createFrame();
 
-  if (params.name !== undefined) {
-    frame.name = params.name;
-  }
-
-  const width = params.width ?? 100;
-  const height = params.height ?? 100;
-  frame.resize(width, height);
-
-  if (params.fillHex !== undefined) {
-    const fillOpacity = params.fillOpacity;
-    applySolidPaint(frame, params.fillHex, fillOpacity);
-  }
-
-  if (!gridAsset) {
-    await appendToParentIfProvided(frame, params.parentId);
-    positionNode(frame, params.x, params.y);
+  try {
+    if (params.name !== undefined) frame.name = params.name;
+    frame.resize(params.width ?? 100, params.height ?? 100);
+    if (params.fillHex !== undefined) {
+      applySolidPaint(frame, params.fillHex, params.fillOpacity);
+    }
+    if (!gridAsset) {
+      await appendToParentIfProvided(frame, params.parentId);
+      positionNode(frame, params.x, params.y);
+    }
+  } catch (error) {
+    if (!frame.removed) frame.remove();
+    throw error;
   }
 
   return {

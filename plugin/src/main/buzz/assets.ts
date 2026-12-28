@@ -2,7 +2,7 @@ import { requireBuzz } from "../figma/editor";
 import type { OperationInput } from "../registry";
 
 export const getBuzzAssets = () => {
-  requireBuzz("get_buzz_assets");
+  requireBuzz("get_buzz_assets", "getBuzzAssetTypeForNode");
   const canvasView = figma.viewport.canvasView;
   return {
     canvasView,
@@ -20,8 +20,7 @@ export const getBuzzAssets = () => {
   };
 };
 
-export const findBuzzAsset = (toolName: string, nodeId: string) => {
-  requireBuzz(toolName);
+export const findBuzzAsset = (nodeId: string) => {
   for (const [rowIndex, row] of figma.getCanvasGrid().entries()) {
     const columnIndex = row.findIndex((node) => node.id === nodeId);
     if (columnIndex !== -1) return { node: row[columnIndex], rowIndex, columnIndex };
@@ -29,7 +28,7 @@ export const findBuzzAsset = (toolName: string, nodeId: string) => {
 };
 
 const getAsset = (toolName: string, nodeId: string): SceneNode => {
-  const asset = findBuzzAsset(toolName, nodeId);
+  const asset = findBuzzAsset(nodeId);
   if (asset) return asset.node;
   throw new Error(
     `${toolName}: ${nodeId} is not a grid asset. Use get_buzz_assets to find an asset ID.`
@@ -37,7 +36,9 @@ const getAsset = (toolName: string, nodeId: string): SceneNode => {
 };
 
 export const getBuzzAssetContent = ({ nodeIds }: OperationInput<"get_buzz_asset_content">) => {
-  const asset = getAsset("get_buzz_asset_content", nodeIds[0]);
+  const toolName = "get_buzz_asset_content";
+  requireBuzz(toolName, "getTextContent", "getMediaContent");
+  const asset = getAsset(toolName, nodeIds[0]);
   return {
     nodeId: asset.id,
     text: figma.buzz.getTextContent(asset).map(({ node, value }) => ({
@@ -56,8 +57,16 @@ export const smartResizeBuzzAsset = ({
   nodeIds,
   params,
 }: OperationInput<"smart_resize_buzz_asset">) => {
-  const asset = getAsset("smart_resize_buzz_asset", nodeIds[0]);
+  const toolName = "smart_resize_buzz_asset";
+  requireBuzz(toolName, "smartResize");
+  const asset = getAsset(toolName, nodeIds[0]);
   const previous = { width: asset.width, height: asset.height };
-  figma.buzz.smartResize(asset, params.width, params.height);
+  try {
+    figma.buzz.smartResize(asset, params.width, params.height);
+  } catch (error) {
+    throw new Error(
+      `${toolName}: ${nodeIds[0]}: ${error instanceof Error ? error.message : String(error)}`
+    );
+  }
   return { nodeId: asset.id, previous, width: asset.width, height: asset.height };
 };

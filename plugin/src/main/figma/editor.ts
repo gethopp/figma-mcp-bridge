@@ -1,6 +1,6 @@
 export const isBuzz = (): boolean => figma.editorType === "buzz";
 
-export const requireBuzz = (toolName: string): void => {
+export const requireBuzz = (toolName: string, ...methods: (keyof BuzzAPI)[]): void => {
   if (!isBuzz()) {
     throw new Error(`${toolName} is only available in Figma Buzz`);
   }
@@ -8,6 +8,13 @@ export const requireBuzz = (toolName: string): void => {
     throw new Error(
       `${toolName} requires the Buzz API. Update Figma Desktop and reload the plugin.`
     );
+  }
+  for (const method of methods) {
+    if (typeof figma.buzz[method] !== "function") {
+      throw new Error(
+        `${toolName} requires figma.buzz.${method}. Update Figma Desktop and reload the plugin.`
+      );
+    }
   }
 };
 

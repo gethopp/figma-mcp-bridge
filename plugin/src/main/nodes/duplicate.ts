@@ -1,5 +1,5 @@
 import { findBuzzAsset } from "../buzz/assets";
-import { isBuzz } from "../figma/editor";
+import { isBuzz, requireBuzz } from "../figma/editor";
 import { getSceneNodeById } from "../figma/lookup";
 import { placeAfterSource } from "../figma/placement";
 import type { OperationInput } from "../registry";
@@ -12,11 +12,17 @@ const cloneNode = async (
   if (!("clone" in source) || typeof source.clone !== "function") {
     throw new Error(`Node does not support duplication: ${source.id}`);
   }
-  const asset = isBuzz() ? findBuzzAsset(toolName, source.id) : undefined;
+  const buzz = isBuzz();
+  if (buzz) requireBuzz(toolName);
+  const asset = buzz ? findBuzzAsset(source.id) : undefined;
   if (asset && toolName === "duplicate_with_offset") {
     throw new Error(
       `${toolName}: Buzz controls the position of ${source.id}. Use duplicate_nodes.`
     );
+  }
+
+  if (asset && typeof figma.moveNodesToCoord !== "function") {
+    throw new Error(`${toolName} requires figma.moveNodesToCoord to place a Buzz grid copy.`);
   }
 
   const clone = source.clone();

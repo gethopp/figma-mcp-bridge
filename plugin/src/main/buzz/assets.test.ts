@@ -87,3 +87,21 @@ test("reports a missing Buzz API clearly", () => {
   Object.assign(globalThis, { figma: { editorType: "buzz" } });
   expect(getBuzzAssets).toThrow("requires the Buzz API");
 });
+
+test("identifies missing methods in a partial Buzz API", () => {
+  Object.assign(figma, { buzz: {} });
+  expect(() =>
+    smartResizeBuzzAsset({ nodeIds: ["1:2"], params: { width: 1080, height: 1920 } })
+  ).toThrow("requires figma.buzz.smartResize");
+});
+
+test("reports the asset and host error when smart resize fails", () => {
+  Object.assign(figma.buzz, {
+    smartResize() {
+      throw new Error("locked");
+    },
+  });
+  expect(() =>
+    smartResizeBuzzAsset({ nodeIds: ["1:2"], params: { width: 1080, height: 1920 } })
+  ).toThrow("smart_resize_buzz_asset: 1:2: locked");
+});

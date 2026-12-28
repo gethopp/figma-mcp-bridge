@@ -67,3 +67,35 @@ test("uses normal frames and positions inside an asset and in other editors", as
   }
   expect(createAsset).not.toHaveBeenCalled();
 });
+
+test("removes a new Buzz asset if the host rejects its size", async () => {
+  const remove = mock(() => {});
+  Object.assign(figma.buzz, {
+    createFrame: () => ({
+      ...frame("1:3"),
+      resize() {
+        throw new Error("size limit");
+      },
+      remove,
+    }),
+  });
+  await expect(createFrame({ nodeIds: [], params: { width: 100000 } })).rejects.toThrow(
+    "size limit"
+  );
+  expect(remove).toHaveBeenCalledTimes(1);
+});
+
+test("removes the new nested frame if a Buzz template rejects insertion", async () => {
+  const remove = mock(() => {});
+  Object.assign(figma, {
+    createFrame: () => ({ ...frame("1:3"), remove }),
+    getNodeByIdAsync: async () => ({
+      type: "INSTANCE",
+      appendChild() {
+        throw new Error("locked");
+      },
+    }),
+  });
+  await expect(createFrame({ nodeIds: [], params: { parentId: "1:1" } })).rejects.toThrow("locked");
+  expect(remove).toHaveBeenCalledTimes(1);
+});

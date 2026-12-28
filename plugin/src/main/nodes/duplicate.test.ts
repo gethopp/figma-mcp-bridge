@@ -195,6 +195,19 @@ describe("Buzz grid copies", () => {
     expect(grid[0].map((node) => node.id)).toEqual(["1:1", "100:0", "1:2", "101:0"]);
   });
 
+  test("does not clone a grid asset when placement is unavailable", async () => {
+    const asset = frame("1:1", page);
+    Object.assign(figma, {
+      editorType: "buzz",
+      buzz: {},
+      getCanvasGrid: () => [[asset]],
+    });
+    await expect(duplicateNodes({ nodeIds: [asset.id], params: {} })).rejects.toThrow(
+      "requires figma.moveNodesToCoord"
+    );
+    expect(page.children).toEqual([asset]);
+  });
+
   test("rejects grid offsets before cloning and cleans up a failed grid insertion", async () => {
     const asset = frame("1:1", page);
     Object.assign(figma, {
