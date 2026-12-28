@@ -12,10 +12,7 @@ const cloneNode = async (
   if (!("clone" in source) || typeof source.clone !== "function") {
     throw new Error(`Node does not support duplication: ${source.id}`);
   }
-  const asset =
-    isBuzz() && source.parent?.id === figma.currentPage.id
-      ? findBuzzAsset(toolName, source.id)
-      : undefined;
+  const asset = isBuzz() ? findBuzzAsset(toolName, source.id) : undefined;
   if (asset && toolName === "duplicate_with_offset") {
     throw new Error(
       `${toolName}: Buzz controls the position of ${source.id}. Use duplicate_nodes.`

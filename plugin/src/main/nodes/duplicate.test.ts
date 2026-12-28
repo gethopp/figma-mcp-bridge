@@ -176,6 +176,25 @@ describe("Buzz grid copies", () => {
     expect(nested.children.map((node) => node.id)).toEqual(["1:2", "101:0"]);
   });
 
+  test("uses current grid positions across a batch even when the parent is a row", async () => {
+    const row = container("2:1", "ROW");
+    const first = frame("1:1", row);
+    const second = frame("1:2", row);
+    const grid = [[first, second]];
+    Object.assign(figma, {
+      editorType: "buzz",
+      buzz: {},
+      getCanvasGrid: () => grid,
+      moveNodesToCoord: ([id]: string[], rowIndex: number, columnIndex: number) => {
+        const copy = nodes.get(id);
+        if (!copy) throw new Error("Missing clone");
+        grid[rowIndex].splice(columnIndex, 0, copy);
+      },
+    });
+    await duplicateNodes({ nodeIds: [first.id, second.id], params: {} });
+    expect(grid[0].map((node) => node.id)).toEqual(["1:1", "100:0", "1:2", "101:0"]);
+  });
+
   test("rejects grid offsets before cloning and cleans up a failed grid insertion", async () => {
     const asset = frame("1:1", page);
     Object.assign(figma, {

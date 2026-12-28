@@ -1,3 +1,4 @@
+import { isBuzz } from "../figma/editor";
 import type { OperationInput } from "../registry";
 
 export const getMetadata = () => ({
@@ -13,6 +14,11 @@ export const getMetadata = () => ({
 });
 
 export const createPage = async ({ params }: OperationInput<"create_page">) => {
+  if (isBuzz()) {
+    throw new Error(
+      "create_page is not available in Figma Buzz. Use create_frame to add a grid asset."
+    );
+  }
   const page = figma.createPage();
 
   if (params.name !== undefined) {

@@ -168,7 +168,7 @@ export function registerTools(server: McpServer, node: Node, port: number): void
 
   server.tool(
     "get_document",
-    "Get the current Figma/FigJam page document tree. When multiple files are connected, specify fileKey.",
+    "Get the current page document tree. For a Buzz grid summary use get_buzz_assets. When multiple files are connected, specify fileKey.",
     toolInputSchemas.get_document.shape,
     async ({ fileKey }): Promise<ToolResult> => {
       return renderResponse(() => node.send("get_document", undefined, fileKey));
@@ -809,7 +809,7 @@ export function registerTools(server: McpServer, node: Node, port: number): void
 
   server.tool(
     "create_page",
-    "Create a new page in the Figma document, optionally naming it and switching the editor to it. Returns the new page's ID, which can be passed as parentId to create_frame / create_text / create_shape / create_image to author content on that page. When multiple files are connected, specify fileKey.",
+    "Create a new page in the Figma document, optionally naming it and switching the editor to it. In Buzz use create_frame instead. Returns the new page's ID, which can be passed as parentId to create_frame / create_text / create_shape / create_image to author content on that page. When multiple files are connected, specify fileKey.",
     createPageInput.shape,
     async (args): Promise<ToolResult> => {
       const parsed = parseToolInput(toolInputSchemas.create_page, args);

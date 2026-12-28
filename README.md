@@ -276,7 +276,7 @@ The plugin runs in Figma Design, Dev Mode, FigJam and [Figma Buzz](#figma-buzz-a
 
 To make a variant, pass an asset ID from `get_buzz_assets` in the `nodeIds` array of `duplicate_nodes`. Pass the copy's `nodeId` and positive pixel `width` and `height` to `smart_resize_buzz_asset`. Only grid assets can be resized this way. Use `get_node` to inspect individual layers.
 
-To start from scratch, call `create_frame` without a parent to append a grid asset. Pass its ID as `parentId` for nested frames, text, shapes and images. [Buzz controls grid placement](https://developers.figma.com/docs/plugins/working-in-buzz/), so omit `x` and `y` on new assets and use `duplicate_nodes` for grid copies. Nested layers still accept pixel positions.
+Buzz does not support `create_page`. Call `create_frame` without a parent to append a grid asset. Pass its ID as `parentId` for nested frames, text, shapes and images. [Buzz controls grid placement](https://developers.figma.com/docs/plugins/working-in-buzz/), so omit `x` and `y` on new assets and use `duplicate_nodes` for grid copies. Nested layers still accept pixel positions.
 
 ### FigJam boards
 
