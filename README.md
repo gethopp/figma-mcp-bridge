@@ -79,7 +79,7 @@ If you want to know more about how it works, read the [How it works](#how-it-wor
 
 ## Available Tools
 
-Tools are grouped by what they work on. Every tool accepts an optional `fileKey` when several Figma files are connected; call `list_files` to see the connected files and their keys.
+Tools are grouped by what they work on. Call `list_files` to see the connected files and their keys. Pass the intended `fileKey` on every document call in Buzz or when several files are connected.
 
 The plugin runs in Figma Design, Dev Mode, FigJam and [Figma Buzz](#figma-buzz-assets). Each group starts with a **Works in** line, following these rules:
 
@@ -266,7 +266,9 @@ The plugin runs in Figma Design, Dev Mode, FigJam and [Figma Buzz](#figma-buzz-a
 
 ### Figma Buzz assets
 
-**Works in:** Figma Buzz only. Open the plugin in a Buzz file and check that `get_metadata` reports `editorType: "buzz"`.
+**Works in:** Figma Buzz only. Open the plugin and call `list_files`. Pass the same `fileKey` on every call, including `get_metadata`, `create_frame` and `duplicate_nodes`, even with one file connected. Check that `get_metadata` reports `editorType: "buzz"`. If the key disappears, identify the intended file again before continuing.
+
+Update the plugin and restart all bridge processes together. An older process can own the plugin connection even if your MCP client lists the new tools. Buzz rejects requests from leaders that cannot forward explicit file keys.
 
 | Tool                      | Description                                                                          |
 | ------------------------- | ------------------------------------------------------------------------------------ |
@@ -274,7 +276,9 @@ The plugin runs in Figma Design, Dev Mode, FigJam and [Figma Buzz](#figma-buzz-a
 | `get_buzz_asset_content`  | Read one asset's text and media fields, including layer IDs where available          |
 | `smart_resize_buzz_asset` | Adapt one grid asset in place and return the previous and resulting dimensions       |
 
-To make a variant, pass an asset ID from `get_buzz_assets` in the `nodeIds` array of `duplicate_nodes`. Pass the copy's `nodeId` and positive pixel `width` and `height` to `smart_resize_buzz_asset`. Only grid assets can be resized this way. Use `get_node` to inspect individual layers.
+Before making a variant, check that `get_buzz_assets` returns `canSmartResize: true`. Pass an asset ID from `get_buzz_assets` in the `nodeIds` array of `duplicate_nodes`. Pass the copy's `nodeId` and positive pixel `width` and `height` to `smart_resize_buzz_asset`. Only grid assets can be resized this way. Use `get_node` to inspect individual layers.
+
+After an interrupted edit, check the grid and dimensions before retrying. Successful copies remain in place if a later item fails. Retry only missing work.
 
 Buzz does not support `create_page`. Call `create_frame` without a parent to append a grid asset. Pass its ID as `parentId` for nested frames, text, shapes and images. [Buzz controls grid placement](https://developers.figma.com/docs/plugins/working-in-buzz/), so omit `x` and `y` on new assets and use `duplicate_nodes` for grid copies. Nested layers still accept pixel positions.
 

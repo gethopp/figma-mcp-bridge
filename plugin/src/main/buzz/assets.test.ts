@@ -36,11 +36,17 @@ afterEach(() => {
 test("preserves grid rows, focus and untyped assets", () => {
   expect(getBuzzAssets()).toEqual({
     canvasView: "single-asset",
+    canSmartResize: true,
     focusedNodeId: "1:2",
     grid: [[], [{ nodeId: "1:2", name: "Post", width: 1080, height: 1080, assetType: null }]],
   });
   Object.assign(figma.viewport, { canvasView: "grid" });
   expect(getBuzzAssets().focusedNodeId).toBeNull();
+});
+
+test("reports missing resize support before callers make a copy", () => {
+  Reflect.deleteProperty(figma.buzz, "smartResize");
+  expect(getBuzzAssets().canSmartResize).toBe(false);
 });
 
 test("returns only plain field data, including empty fields", () => {

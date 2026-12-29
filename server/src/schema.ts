@@ -100,7 +100,14 @@ const fileKeyField = z
   .string()
   .optional()
   .describe(
-    "The fileKey of the Figma file to query. Required when multiple files are connected. Use list_files to see connected files."
+    "The fileKey of the Figma file to query. Required in Buzz or when multiple files are connected. Reuse the intended key from list_files."
+  );
+
+const buzzFileKey = fileKeyField
+  .unwrap()
+  .min(1)
+  .describe(
+    "Required even for a single Buzz file. Use the same fileKey from list_files throughout the workflow."
   );
 
 const gradientStop = z.object({
@@ -1794,19 +1801,19 @@ export const toolInputSchemas = {
   }),
 
   get_buzz_assets: z.object({
-    fileKey: fileKeyField,
+    fileKey: buzzFileKey,
   }),
 
   get_buzz_asset_content: z.object({
     nodeId: createFigmaNodeIdSchema().describe("Grid asset ID from get_buzz_assets"),
-    fileKey: fileKeyField,
+    fileKey: buzzFileKey,
   }),
 
   smart_resize_buzz_asset: z.object({
     nodeId: createFigmaNodeIdSchema().describe("Grid asset ID from get_buzz_assets"),
     width: z.number().positive().describe("Target asset width in pixels"),
     height: z.number().positive().describe("Target asset height in pixels"),
-    fileKey: fileKeyField,
+    fileKey: buzzFileKey,
   }),
 
   get_layout_tree: z.object({
@@ -2413,13 +2420,21 @@ const isRpcToolName = (tool: string): tool is RpcToolName =>
  */
 const rpcToArgs: Record<
   ToolName,
-  (nodeIds?: string[], params?: Record<string, unknown>) => unknown
+  (nodeIds?: string[], params?: Record<string, unknown>, fileKey?: string) => unknown
 > = {
   get_document: (_nodeIds, params) => ({ ...params }),
   get_selection: (_nodeIds, params) => ({ ...params }),
-  get_buzz_assets: (_nodeIds, params) => ({ ...params }),
-  get_buzz_asset_content: (nodeIds, params) => ({ ...params, nodeId: nodeIds?.[0] }),
-  smart_resize_buzz_asset: (nodeIds, params) => ({ ...params, nodeId: nodeIds?.[0] }),
+  get_buzz_assets: (_nodeIds, params, fileKey) => ({ ...params, fileKey }),
+  get_buzz_asset_content: (nodeIds, params, fileKey) => ({
+    ...params,
+    fileKey,
+    nodeId: nodeIds?.[0],
+  }),
+  smart_resize_buzz_asset: (nodeIds, params, fileKey) => ({
+    ...params,
+    fileKey,
+    nodeId: nodeIds?.[0],
+  }),
   get_layout_tree: (nodeIds, params) => ({ ...params, rootId: nodeIds?.[0] }),
   get_node: (nodeIds, params) => ({ ...params, nodeId: nodeIds?.[0] }),
   get_prototype_connections: (nodeIds, params) => ({ ...params, nodeId: nodeIds?.[0] }),
@@ -2532,11 +2547,12 @@ function describeIssue(tool: string, issue: z.ZodIssue): string {
 export function validateRpc(
   tool: string,
   nodeIds?: string[],
-  params?: Record<string, unknown>
+  params?: Record<string, unknown>,
+  fileKey?: string
 ): RpcValidation {
   if (!isRpcToolName(tool)) return { error: `Unknown tool: ${tool}` };
 
-  const result = rpcInputSchemas[tool].safeParse(rpcToArgs[tool](nodeIds, params));
+  const result = rpcInputSchemas[tool].safeParse(rpcToArgs[tool](nodeIds, params, fileKey));
   if (!result.success) {
     return { error: describeIssue(tool, result.error.issues[0]) };
   }

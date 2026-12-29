@@ -6,6 +6,7 @@ export const getBuzzAssets = () => {
   const canvasView = figma.viewport.canvasView;
   return {
     canvasView,
+    canSmartResize: typeof figma.buzz.smartResize === "function",
     focusedNodeId:
       canvasView === "single-asset" ? (figma.currentPage.focusedNode?.id ?? null) : null,
     grid: figma.getCanvasGrid().map((row) =>

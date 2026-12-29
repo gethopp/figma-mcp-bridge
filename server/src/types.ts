@@ -1,4 +1,5 @@
 export interface BridgeRequest {
+  buzzFileKey: string | null;
   type: string;
   requestId: string;
   nodeIds?: string[];

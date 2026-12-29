@@ -211,6 +211,8 @@ export class Bridge {
       const request: BridgeRequest = {
         type: requestType,
         requestId,
+        // Only Buzz-capable leaders send this field. Never infer it from the sole socket.
+        buzzFileKey: fileKey ?? null,
       };
       if (nodeIds && nodeIds.length > 0) {
         request.nodeIds = nodeIds;
