@@ -47,11 +47,6 @@ export class Follower {
       // The leader answers validation failures with a 400 whose body names the
       // offending field — surface it instead of a bare status code (#35).
       const body = (await response.json().catch(() => null)) as RPCResponse | null;
-      if (requestType.includes("buzz") && body?.error === `Unknown tool: ${requestType}`) {
-        throw new Error(
-          `${requestType}: the active bridge leader lacks Buzz support. Update and restart all bridge processes, then reopen the plugin.`
-        );
-      }
       throw new Error(body?.error ?? `Leader returned status ${response.status}`);
     }
 

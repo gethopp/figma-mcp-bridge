@@ -121,7 +121,7 @@ figma.ui.onmessage = async (message: UiMessage) => {
   }
 
   if (message.type === "server-request") {
-    const response = await dispatch(message.payload, getFileKey());
+    const response = await dispatch(message.payload);
     try {
       figma.ui.postMessage(response);
     } catch (err) {

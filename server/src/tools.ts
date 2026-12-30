@@ -821,7 +821,7 @@ export function registerTools(server: McpServer, node: Node, port: number): void
 
   server.tool(
     "create_frame",
-    "Create a new frame, optionally inside a specified parent. You can set name, size, position, and a solid fill. In Buzz always pass fileKey and omit x/y for top-level frames to append a grid asset. Pass an asset ID as parentId for nested frames. When multiple files are connected, specify fileKey.",
+    "Create a new frame, optionally inside a specified parent. You can set name, size, position, and a solid fill. In Buzz omit x/y for top-level frames to append a grid asset. Pass an asset ID as parentId for nested frames. When multiple files are connected, specify fileKey.",
     createFrameInput.shape,
     async (args): Promise<ToolResult> => {
       const parsed = parseToolInput(toolInputSchemas.create_frame, args);
@@ -1011,7 +1011,7 @@ export function registerTools(server: McpServer, node: Node, port: number): void
 
   server.tool(
     "duplicate_nodes",
-    "Duplicate one or more nodes in place. In Buzz always pass fileKey. Each grid copy goes next to its source. Before copying for resize, check canSmartResize with get_buzz_assets. The duplicates remain under the same parent as the originals. Works in Figma Design, FigJam and Buzz. When multiple files are connected, specify fileKey.",
+    "Duplicate one or more nodes in place. In Buzz each grid copy goes next to its source. Before copying for resize, check canSmartResize with get_buzz_assets. The duplicates remain under the same parent as the originals. Works in Figma Design, FigJam and Buzz. When multiple files are connected, specify fileKey.",
     toolInputSchemas.duplicate_nodes.shape,
     async ({ nodeIds, fileKey }): Promise<ToolResult> => {
       return renderResponse(() => node.send("duplicate_nodes", nodeIds, fileKey));

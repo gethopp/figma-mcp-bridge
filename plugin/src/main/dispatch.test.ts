@@ -69,54 +69,25 @@ describe("request dispatch", () => {
     }
   });
 
-  test("requires the original Buzz file key before reading or editing, including shared tools", async () => {
+  test("dispatches shared and Buzz reads with the standard request envelope", async () => {
     installFigma("buzz");
-    for (const type of [
-      "get_metadata",
-      "get_buzz_assets",
-      "get_buzz_asset_content",
-      "smart_resize_buzz_asset",
-      "create_frame",
-      "duplicate_nodes",
-    ]) {
-      for (const buzzFileKey of [null, "", "A"]) {
-        const response = await dispatch(
-          { type, requestId: type, buzzFileKey, nodeIds: [frame.id] },
-          "B"
-        );
-        expect(response.error).toContain("fileKey from list_files");
-      }
-    }
-    expect(
-      await dispatch({ type: "get_metadata", requestId: "ok", buzzFileKey: "B" }, "B")
-    ).toMatchObject({
+    Object.assign(figma, {
+      viewport: { canvasView: "grid" },
+      getCanvasGrid: () => [],
+      buzz: { getBuzzAssetTypeForNode: () => null },
+    });
+    expect(await dispatch({ type: "get_metadata", requestId: "metadata" })).toMatchObject({
       data: { editorType: "buzz" },
     });
-  });
-
-  test("an old leader cannot start a Buzz edit through an existing shared tool", async () => {
-    installFigma("buzz");
-    for (const type of ["create_frame", "duplicate_nodes"]) {
-      const response = await dispatch({ type, requestId: type, nodeIds: [frame.id] }, "A");
-      expect(response.error).toContain("server lacks Buzz support");
-    }
-  });
-
-  test("keeps single-file calls compatible outside Buzz", async () => {
-    for (const editorType of ["figma", "figjam", "dev"]) {
-      installFigma(editorType);
-      expect(
-        await dispatch({ type: "get_metadata", requestId: "ok", buzzFileKey: null }, "A")
-      ).toMatchObject({
-        data: { editorType },
-      });
-    }
+    expect(await dispatch({ type: "get_buzz_assets", requestId: "assets" })).toMatchObject({
+      data: { grid: [] },
+    });
   });
 
   test("rejects unsupported Buzz operations before calling the host", async () => {
     installFigma("buzz");
     for (const type of ["create_page", "get_prototype_connections", "get_motion_styles"]) {
-      expect(await dispatch({ type, requestId: type, buzzFileKey: "A" }, "A")).toMatchObject({
+      expect(await dispatch({ type, requestId: type })).toMatchObject({
         error: expect.stringContaining("not available in Figma Buzz"),
       });
     }

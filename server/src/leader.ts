@@ -121,7 +121,7 @@ export class Leader {
           return;
         }
 
-        const validation = validateRpc(rpcReq.tool, rpcReq.nodeIds, rpcReq.params, rpcReq.fileKey);
+        const validation = validateRpc(rpcReq.tool, rpcReq.nodeIds, rpcReq.params);
         if (validation.error !== null) {
           this.sendJSON(res, 400, { error: validation.error });
           return;

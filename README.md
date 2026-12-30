@@ -79,7 +79,7 @@ If you want to know more about how it works, read the [How it works](#how-it-wor
 
 ## Available Tools
 
-Tools are grouped by what they work on. Call `list_files` to see the connected files and their keys. Pass the intended `fileKey` on every document call in Buzz or when several files are connected.
+Tools are grouped by what they work on. Call `list_files` to see the connected files and their keys. With one file connected, `fileKey` is optional. With multiple files connected, pass the intended `fileKey` from `list_files`.
 
 The plugin runs in Figma Design, Dev Mode, FigJam and [Figma Buzz](#figma-buzz-assets). Each group starts with a **Works in** line, following these rules:
 
@@ -266,9 +266,9 @@ The plugin runs in Figma Design, Dev Mode, FigJam and [Figma Buzz](#figma-buzz-a
 
 ### Figma Buzz assets
 
-**Works in:** Figma Buzz only. Open the plugin and call `list_files`. Pass the same `fileKey` on every call, including `get_metadata`, `create_frame` and `duplicate_nodes`, even with one file connected. Check that `get_metadata` reports `editorType: "buzz"`. If the key disappears, identify the intended file again before continuing.
+**Works in:** Figma Buzz only. Open the plugin and check that `get_metadata` reports `editorType: "buzz"`. To keep a multi-step edit on the same file if connections change, reuse its `fileKey` from `list_files` on each call.
 
-Update the plugin and restart all bridge processes together. An older process can own the plugin connection even if your MCP client lists the new tools. Buzz rejects requests from leaders that cannot forward explicit file keys.
+Update the plugin and restart all bridge processes together. An older process can own the plugin connection even if your MCP client lists the new tools.
 
 | Tool                      | Description                                                                          |
 | ------------------------- | ------------------------------------------------------------------------------------ |

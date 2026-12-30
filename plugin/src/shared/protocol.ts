@@ -1,7 +1,5 @@
 /** A tool call relayed from the MCP server by the UI's WebSocket; `dispatch` checks it. */
 export type ServerRequest = {
-  /** Absent on older leaders, null when the caller omitted the key. */
-  buzzFileKey?: string | null;
   type: string;
   requestId: string;
   nodeIds?: unknown;
