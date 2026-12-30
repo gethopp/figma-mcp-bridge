@@ -278,7 +278,7 @@ Update the plugin and restart all bridge processes together. An older process ca
 
 Before making a variant, check that `get_buzz_assets` returns `canSmartResize: true`. Pass an asset ID from `get_buzz_assets` in the `nodeIds` array of `duplicate_nodes`. Pass the copy's `nodeId` and positive pixel `width` and `height` to `smart_resize_buzz_asset`. Only grid assets can be resized this way. Use `get_node` to inspect individual layers.
 
-After an interrupted edit, check the grid and dimensions before retrying. Successful copies remain in place if a later item fails. Retry only missing work.
+A timeout or disconnect can leave an edit running in Figma. A grid snapshot can miss a copy that the original batch creates later. The bridge has no batch status or cancellation tool. If you cannot confirm that the original operation has finished or stopped, do not retry. Once confirmed, check the intended file’s grid and dimensions and retry only unfinished work. Successful copies remain in place if a later item fails.
 
 Buzz does not support `create_page`. Call `create_frame` without a parent to append a grid asset. Pass its ID as `parentId` for nested frames, text, shapes and images. [Buzz controls grid placement](https://developers.figma.com/docs/plugins/working-in-buzz/), so omit `x` and `y` on new assets and use `duplicate_nodes` for grid copies. Nested layers still accept pixel positions.
 

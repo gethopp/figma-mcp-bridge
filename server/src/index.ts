@@ -52,7 +52,7 @@ const INSTRUCTIONS = [
   "Workflow & multi-file:",
   "- Start with list_files and get_metadata to check connected files, editorType, and pages. Never pass a fileKey parsed from a Figma URL (Desktop dev plugins often use session keys like 'unsaved-...'); reuse the exact fileKey from list_files on every call. Buzz requires it even with one file connected. If it disconnects, rediscover the intended file before continuing.",
   '- Node IDs use colon format ("12:34") or instance-sublayer format ("I12:34;56:78"), never hyphens.',
-  "- In Buzz, start with get_buzz_assets and check canSmartResize before duplicating for resize. After an interrupted edit, inspect the grid before retrying. Use create_frame without parentId or x/y to append an asset, then pass its nodeId as parentId for layers. Use get_buzz_asset_content to inspect fields and smart_resize_buzz_asset to adapt a copy made with duplicate_nodes.",
+  "- In Buzz, start with get_buzz_assets and check canSmartResize before duplicating for resize. A timeout or disconnect can leave edits running. A grid snapshot alone cannot establish completion. Do not retry until you confirm the original operation finished or stopped, then check the intended file for missing work. Use create_frame without parentId or x/y to append an asset, then pass its nodeId as parentId for layers. Use get_buzz_asset_content to inspect fields and smart_resize_buzz_asset to adapt a copy made with duplicate_nodes.",
   "- Outside Buzz, create_page defaults to setAsCurrent: false. Pass setAsCurrent: true if you will use selection, viewport, or get_design_context on it; otherwise pass the returned pageId as parentId.",
   "",
   "Fewer calls & fewer tokens:",
