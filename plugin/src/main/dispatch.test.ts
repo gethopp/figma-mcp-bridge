@@ -69,6 +69,30 @@ describe("request dispatch", () => {
     }
   });
 
+  test("dispatches shared and Buzz reads with the standard request envelope", async () => {
+    installFigma("buzz");
+    Object.assign(figma, {
+      viewport: { canvasView: "grid" },
+      getCanvasGrid: () => [],
+      buzz: { getBuzzAssetTypeForNode: () => null },
+    });
+    expect(await dispatch({ type: "get_metadata", requestId: "metadata" })).toMatchObject({
+      data: { editorType: "buzz" },
+    });
+    expect(await dispatch({ type: "get_buzz_assets", requestId: "assets" })).toMatchObject({
+      data: { grid: [] },
+    });
+  });
+
+  test("rejects unsupported Buzz operations before calling the host", async () => {
+    installFigma("buzz");
+    for (const type of ["create_page", "get_prototype_connections", "get_motion_styles"]) {
+      expect(await dispatch({ type, requestId: type })).toMatchObject({
+        error: expect.stringContaining("not available in Figma Buzz"),
+      });
+    }
+  });
+
   test("allows reads in Dev Mode", async () => {
     installFigma("dev");
     expect(await dispatch({ type: "get_metadata", requestId: "r2" })).toEqual({

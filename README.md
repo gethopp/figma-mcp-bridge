@@ -14,6 +14,7 @@
   - [Styles and variables](#styles-and-variables)
   - [Components](#components)
   - [Prototyping](#prototyping)
+  - [Figma Buzz assets](#figma-buzz-assets)
   - [FigJam boards](#figjam-boards)
   - [Images, SVG and HTML import](#images-svg-and-html-import)
   - [Motion (beta)](#motion-beta)
@@ -66,7 +67,7 @@ That's it — no binaries to download or install.
 
 ### 2. Add the Figma plugin
 
-Download the plugin from the [latest release](https://github.com/gethopp/figma-mcp-bridge/releases) page, then in Figma go to `Plugins > Development > Import plugin from manifest` and select the `manifest.json` file from the `plugin/` folder. The same plugin runs in Figma design files, Dev Mode (read-only), and FigJam boards.
+Download the plugin from the [latest release](https://github.com/gethopp/figma-mcp-bridge/releases) page, then in Figma go to `Plugins > Development > Import plugin from manifest` and select the `manifest.json` file from the `plugin/` folder. The same plugin runs in Figma design files, Dev Mode (read-only), FigJam boards, and Figma Buzz files.
 
 ### 3. Start using it 🎉
 
@@ -78,17 +79,17 @@ If you want to know more about how it works, read the [How it works](#how-it-wor
 
 ## Available Tools
 
-Tools are grouped by what they work on. Every tool accepts an optional `fileKey` when several Figma files are connected; call `list_files` to see the connected files and their keys.
+Tools are grouped by what they work on. Call `list_files` to see the connected files and their keys. With one file connected, `fileKey` is optional. With multiple files connected, pass the intended `fileKey` from `list_files`.
 
-The plugin runs in Figma Design, Dev Mode and FigJam. Each group starts with a **Works in** line, following these rules:
+The plugin runs in Figma Design, Dev Mode, FigJam and [Figma Buzz](#figma-buzz-assets). Each group starts with a **Works in** line, following these rules:
 
-- **Read tools** inspect the document and work in every editor.
+- **Read tools** inspect the document. Some reads are specific to an editor.
 - **Write tools** change the document. Dev Mode is read-only, so they return a clear error there, and the current user needs edit access to the file. Unless a group says otherwise, they work in Figma Design and FigJam.
 - **Selection and viewport tools** only change what the user sees, so they also work in Dev Mode.
 
 ### Inspect the document
 
-**Works in:** Figma Design, Dev Mode and FigJam (read-only).
+**Works in:** Figma Design, Dev Mode, FigJam and Buzz (read-only).
 
 | Tool                 | Description                                                            |
 | -------------------- | ---------------------------------------------------------------------- |
@@ -119,7 +120,7 @@ The plugin runs in Figma Design, Dev Mode and FigJam. Each group starts with a *
 
 ### Pages, frames and nodes
 
-**Works in:** Figma Design and FigJam.
+**Works in:** Figma Design and FigJam. See [Figma Buzz assets](#figma-buzz-assets) for frame creation and duplication in Buzz.
 
 | Tool                    | Description                                                                                              |
 | ----------------------- | -------------------------------------------------------------------------------------------------------- |
@@ -248,7 +249,7 @@ The plugin runs in Figma Design, Dev Mode and FigJam. Each group starts with a *
 
 ### Prototyping
 
-**Works in:** `get_prototype_connections` and `trace_prototype_flow` are read-only and work in Figma Design and Dev Mode. `set_reactions` and `set_flow_starting_points` are Figma Design only. FigJam files have no prototypes, so all four return a clear error there.
+**Works in:** `get_prototype_connections` and `trace_prototype_flow` are read-only and work in Figma Design and Dev Mode. `set_reactions` and `set_flow_starting_points` are Figma Design only. All four are unavailable in FigJam and Buzz.
 
 | Tool                        | Description                                                             |
 | --------------------------- | ----------------------------------------------------------------------- |
@@ -262,6 +263,24 @@ The plugin runs in Figma Design, Dev Mode and FigJam. Each group starts with a *
 - Observed `AFTER_TIMEOUT` values are in seconds (for example, `0.8` for 800 ms).
 - `set_reactions` replaces every reaction on one node with the given list (`[]` clears them) and returns `previousReactions` so the old set can be restored. Each reaction needs a `trigger` (or `null`) and at least one action. `NODE` actions are checked in full: `navigation` defaults to `NAVIGATE`, `transition` to `null` (instant), a transition's `easing` to `EASE_OUT` (a bare name such as `"EASE_OUT"` is accepted) and its `duration` to `0.3` seconds, and directional transitions get `matchLayers: false`. Destinations must exist, and `CHANGE_TO` (variant interactions such as hover states) must point at a variant. Reactions read with `get_prototype_connections` can be passed back as they are; the resolved names are dropped before writing. Figma validates the other action types.
 - `set_flow_starting_points` replaces the flows on `pageId` (default: the current page) with a list of `{ nodeId, name }`; `[]` removes them all. Each frame must sit at the top level of the page or inside sections only. The response includes `previousFlows`.
+
+### Figma Buzz assets
+
+**Works in:** Figma Buzz only. Open the plugin and check that `get_metadata` reports `editorType: "buzz"`. To keep a multi-step edit on the same file if connections change, reuse its `fileKey` from `list_files` on each call.
+
+Update the plugin and restart all bridge processes together. An older process can own the plugin connection even if your MCP client lists the new tools.
+
+| Tool                      | Description                                                                          |
+| ------------------------- | ------------------------------------------------------------------------------------ |
+| `get_buzz_assets`         | Read the grid by row, asset IDs, names, types, dimensions, view and focused asset ID |
+| `get_buzz_asset_content`  | Read one asset's text and media fields, including layer IDs where available          |
+| `smart_resize_buzz_asset` | Adapt one grid asset in place and return the previous and resulting dimensions       |
+
+Before making a variant, check that `get_buzz_assets` returns `canSmartResize: true`. Pass an asset ID from `get_buzz_assets` in the `nodeIds` array of `duplicate_nodes`. Pass the copy's `nodeId` and positive pixel `width` and `height` to `smart_resize_buzz_asset`. Only grid assets can be resized this way. Use `get_node` to inspect individual layers.
+
+A timeout or disconnect can leave an edit running in Figma. A grid snapshot can miss a copy that the original batch creates later. The bridge has no batch status or cancellation tool. If you cannot confirm that the original operation has finished or stopped, do not retry. Once confirmed, check the intended file’s grid and dimensions and retry only unfinished work. Successful copies remain in place if a later item fails.
+
+Buzz does not support `create_page`. Call `create_frame` without a parent to append a grid asset. Pass its ID as `parentId` for nested frames, text, shapes and images. [Buzz controls grid placement](https://developers.figma.com/docs/plugins/working-in-buzz/), so omit `x` and `y` on new assets and use `duplicate_nodes` for grid copies. Nested layers still accept pixel positions.
 
 ### FigJam boards
 
@@ -291,7 +310,7 @@ The plugin runs in Figma Design, Dev Mode and FigJam. Each group starts with a *
 
 ### Motion (beta)
 
-**Works in:** `get_motion_styles` and `get_node_motion` are read-only and work in Figma Design and Dev Mode; the other motion tools are Figma Design only. All of them return a clear error in FigJam.
+**Works in:** `get_motion_styles` and `get_node_motion` are read-only and work in Figma Design and Dev Mode; the other motion tools are Figma Design only. All of them return a clear error in FigJam and Buzz.
 
 | Tool                           | Description                                           |
 | ------------------------------ | ----------------------------------------------------- |

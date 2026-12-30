@@ -92,6 +92,8 @@ figma.ui.onmessage = async (message: UiMessage) => {
   }
 
   if (message.type === "request-ui-state") {
+    // The panel may mount after the initial status. It needs the file key to connect.
+    sendStatus();
     postUiCollapseState();
     return;
   }

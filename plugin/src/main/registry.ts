@@ -2,6 +2,7 @@ import type { PluginParamsMap, PluginToolName } from "../../../server/src/schema
 import { setEffects } from "./appearance/effects";
 import { clearPaints, setGradientFill, setSolidFill } from "./appearance/fills";
 import { setStrokeProperties } from "./appearance/strokes";
+import { getBuzzAssets, getBuzzAssetContent, smartResizeBuzzAsset } from "./buzz/assets";
 import { createComponentFromNode } from "./components/fromNode";
 import { createInstance, setInstanceProperties } from "./components/instances";
 import {
@@ -174,6 +175,11 @@ export const registry = {
   get_selection: { access: "read", run: getSelection },
   set_selection: { access: "session", run: setSelection },
   scroll_and_zoom_into_view: { access: "session", run: scrollAndZoomIntoView },
+
+  // buzz
+  get_buzz_assets: { access: "read", run: getBuzzAssets },
+  get_buzz_asset_content: { access: "read", run: getBuzzAssetContent },
+  smart_resize_buzz_asset: { access: "write", run: smartResizeBuzzAsset },
 
   // figjam
   create_sticky: { access: "write", run: createSticky },

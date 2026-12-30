@@ -1,3 +1,5 @@
+import { findBuzzAsset } from "../buzz/assets";
+import { isBuzz, requireBuzz } from "../figma/editor";
 import { getSceneNodeById } from "../figma/lookup";
 import { placeAfterSource } from "../figma/placement";
 import type { OperationInput } from "../registry";
@@ -10,8 +12,34 @@ const cloneNode = async (
   if (!("clone" in source) || typeof source.clone !== "function") {
     throw new Error(`Node does not support duplication: ${source.id}`);
   }
+  const buzz = isBuzz();
+  if (buzz) requireBuzz(toolName);
+  const asset = buzz ? findBuzzAsset(source.id) : undefined;
+  if (asset && toolName === "duplicate_with_offset") {
+    throw new Error(
+      `${toolName}: Buzz controls the position of ${source.id}. Use duplicate_nodes.`
+    );
+  }
+
+  if (asset && typeof figma.moveNodesToCoord !== "function") {
+    throw new Error(`${toolName} requires figma.moveNodesToCoord to place a Buzz grid copy.`);
+  }
+
   const clone = source.clone();
-  placeAfterSource(source, clone, toolName);
+  if (asset) {
+    // clone() alone leaves the new asset outside the Buzz grid.
+    // https://developers.figma.com/docs/plugins/working-in-buzz/
+    try {
+      figma.moveNodesToCoord([clone.id], asset.rowIndex, asset.columnIndex + 1);
+    } catch (error) {
+      clone.remove();
+      throw new Error(
+        `${toolName}: failed to place a copy of ${source.id} on the Buzz grid: ${error}`
+      );
+    }
+  } else {
+    placeAfterSource(source, clone, toolName);
+  }
   return { source, clone };
 };
 
